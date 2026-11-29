@@ -10,13 +10,21 @@
 </head>
 <body>
 <header>
-  <span class="ttl">來回巴掌</span>
-  <button id="stats">今日成績</button>
-  <button id="rank">排行榜</button>
-  <button id="snd">音效 開</button>
+  <h1 class="ttl">來回巴掌</h1>
+  <button id="stats" class="hb" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 10h10v1H1zM2 6h2v4H2zM5 3h2v7H5zM8 5h2v5H8z"/></svg><span>今日成績</span></button>
+  <button id="rank" class="hb" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h6v3H3zM4 4h4v1H4zM5 5h2v2H5zM4 7h4v1H4zM3 8h6v2H3zM1 1h2v1H2v2h1v1H1zM9 1h2v4H9V4h1V2H9z"/></svg><span>排行榜</span></button>
+  <button id="snd" class="hb icon" type="button" aria-label="音效：開"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4h2l3-3h1v10H6L3 8H1z"/><path class="on" d="M8 4h1v4H8zM10 2h1v8h-1z"/><path class="off" d="M8 4h1v1H8zM10 4h1v1h-1zM9 5h1v2H9zM8 7h1v1H8zM10 7h1v1h-1z"/></svg></button>
 </header>
-<div id="help"></div>
+<div id="weapons" class="wbar" role="toolbar" aria-label="選武器"></div>
 <div id="wrap"><canvas id="cv"></canvas></div>
+
+<!-- 手機版：浮動武器按鈕。拖曳移動；點一下或長按叫出環狀選單 -->
+<button id="fab" class="fab" type="button" hidden aria-haspopup="menu" aria-label="換武器"><img alt=""></button>
+<div id="fabHint" class="fabhint" hidden>長按換武器・拖曳移動</div>
+<div id="ring" class="ring" hidden>
+  <div class="ringc" aria-hidden="true"><b></b><span></span></div>
+  <div class="ringi" role="menu" aria-label="選武器"></div>
+</div>
 
 <div id="nameBox" class="ov" hidden>
   <form id="nameForm" class="card" novalidate>
@@ -39,6 +47,8 @@
     <div id="chartWrap"><div id="chart"></div><div id="tip" hidden></div></div>
     <p id="stNote"></p>
     <details><summary>明細</summary><table id="stTable"></table></details>
+    <div class="sec" id="achHead">隱藏成就</div>
+    <ul id="achList" class="achl"></ul>
     <div><button id="rename" class="ghost" type="button">不是你？改名字</button></div>
   </div>
 </div>

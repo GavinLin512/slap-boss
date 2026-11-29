@@ -12,7 +12,8 @@ export default defineConfig({
 		ignorePatterns: [...notTheApp, "src/client/**", "index.html", "README.md"],
 	},
 	lint: {
-		ignorePatterns: notTheApp,
+		// sprites.js 是從 meme 專案原樣複製的，不在這裡改
+		ignorePatterns: [...notTheApp, "src/client/sprites.js"],
 		options: { typeAware: true, typeCheck: true },
 	},
 });

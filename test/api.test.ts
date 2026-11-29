@@ -1,5 +1,7 @@
 import { SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { listDay, resetSchemaCacheForTests, savePlay } from "../src/worker/plays.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const today = (() => {
@@ -33,6 +35,43 @@ const play = (over: Record<string, unknown> = {}) => ({
 	bins: { "09:10": 5, "09:11": 7 },
 	vic: { alpaca: 10, persimmon: 2 },
 	...over,
+});
+
+// 要放在最前面：它會換掉整張資料表，模擬正式環境裡還沒有 title 欄位的舊資料表
+describe("舊資料表自動升級", () => {
+	it("cd76804 版的資料表（沒有 title）會自動補上欄位，舊資料還在", async () => {
+		const db = env.DB;
+		await db.prepare("DROP TABLE IF EXISTS plays").run();
+		await db
+			.prepare(
+				`CREATE TABLE plays (
+					day TEXT NOT NULL, sid TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL, kos INTEGER NOT NULL,
+					max_combo INTEGER NOT NULL, bins TEXT NOT NULL, vic TEXT NOT NULL, updated_at INTEGER NOT NULL,
+					PRIMARY KEY (day, sid)
+				) WITHOUT ROWID`,
+			)
+			.run();
+		await db
+			.prepare("INSERT INTO plays VALUES (?1, 'oldrow0001', '老玩家', 7, 0, 7, '{}', '{}', 1)")
+			.bind(today)
+			.run();
+		resetSchemaCacheForTests();
+
+		const before = await listDay(db, today, "oldrow0001");
+		expect(before).toEqual([
+			expect.objectContaining({ name: "老玩家", total: 7, title: 0, self: true }),
+		]);
+		await savePlay(db, today, "oldrow0001", {
+			...play({ name: "老玩家", total: 9, kos: 0, maxCombo: 7, bins: {}, vic: {} }),
+			title: 3,
+		} as never);
+		const after = await listDay(db, today, "oldrow0001", Date.now() + 10_000);
+		expect(after[0]).toMatchObject({ total: 9, title: 3 });
+
+		// 再檢查一次（欄位已經有了）不會出錯
+		resetSchemaCacheForTests();
+		await expect(listDay(db, today, null, Date.now() + 20_000)).resolves.toHaveLength(1);
+	});
 });
 
 describe("PUT 然後 GET", () => {
@@ -102,6 +141,27 @@ describe("PUT 然後 GET", () => {
 		expect(plays.find((p) => p.self)).toMatchObject({ total: 50, kos: 2 });
 	});
 
+	it("職稱（title）存得進去；沒送就是 0；只升不降", async () => {
+		const a = newSid();
+		const b = newSid();
+		await put(a, play({ name: "有職稱", title: 5 }));
+		await put(b, play({ name: "沒職稱" }));
+		let { plays } = await list(a);
+		expect(plays.find((p) => p.name === "有職稱")).toMatchObject({ title: 5, self: true });
+		expect(plays.find((p) => p.name === "沒職稱")).toMatchObject({ title: 0 });
+		await put(a, play({ name: "有職稱", total: 13, bins: { "09:10": 13 }, title: 2 }));
+		({ plays } = await list(a));
+		expect(plays.find((p) => p.self)).toMatchObject({ total: 13, title: 5 });
+	});
+
+	it("只解鎖成就、沒有新出手（total 一樣）時，職稱也會更新", async () => {
+		const sid = newSid();
+		await put(sid, play({ name: "升官", title: 1 }));
+		await put(sid, play({ name: "升官", title: 4 }));
+		const { plays } = await list(sid);
+		expect(plays.find((p) => p.self)).toMatchObject({ total: 12, title: 4 });
+	});
+
 	it("名字前後空白會去掉、中間空白會合併", async () => {
 		const sid = newSid();
 		await put(sid, play({ name: "  阿   華  " }));
@@ -140,6 +200,10 @@ describe("拒收不合法的資料", () => {
 		["bins 加總大於 total", play({ bins: { "09:10": 13 } })],
 		["vic 有不存在的角色", play({ vic: { ceo: 1 } })],
 		["vic 是陣列", play({ vic: [1, 2] })],
+		["title 超出範圍", play({ title: 9 })],
+		["title 是負數", play({ title: -1 })],
+		["title 不是整數", play({ title: 1.5 })],
+		["title 是字串", play({ title: "董事長" })],
 		["內容是陣列", [1, 2, 3]],
 		["內容不是 JSON", "not json"],
 	];

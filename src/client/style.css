@@ -1,8 +1,13 @@
 /* 單一深色街機風格：刻意只做一種主題 */
-:root { --bg:#1e1a24; --fg:#f3eee6; --line:#5a4d66; --accent:#f5892a; --btn:#2c2535; --card:#2c2535; --muted:#b7aec4; --grid:#433a50; --shade:rgba(14,11,18,.78); --gold:#ffd84a; --silver:#cfc8dc; --bronze:#e39a62; color-scheme: dark; }
+/* 像素字體 DotGothic16（SIL OFL 1.1，授權見 fonts/OFL.txt）：只包含標題、按鈕、遊戲 HUD 用到的字，其他字會用系統字體 */
+@font-face { font-family:"DotGothic16"; src:url("./fonts/dotgothic16-sub.woff2") format("woff2"); font-display:swap; }
+:root { --bg:#1e1a24; --fg:#f3eee6; --line:#5a4d66; --accent:#f5892a; --btn:#2c2535; --card:#2c2535; --muted:#b7aec4; --grid:#433a50; --shade:rgba(14,11,18,.78); --gold:#ffd84a; --silver:#cfc8dc; --bronze:#e39a62;
+  --ink:#120e17; --pixel:"DotGothic16", -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; color-scheme: dark; }
 [hidden] { display:none !important; }
 html { height:100%; box-sizing:border-box; background:var(--bg); }
-body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+/* 背景：上方一點暖光 + 很淡的像素點陣，不是一整片平的顏色 */
+body { margin:0; height:100%; color:var(--fg);
+  background:radial-gradient(ellipse 80% 45% at 50% 0%, rgba(245,137,42,.13), transparent 70%), radial-gradient(rgba(255,255,255,.045) 1px, transparent 1.2px) 0 0 / 6px 6px, var(--bg);
   padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); box-sizing:border-box; }
 body {
   display:flex; flex-direction:column; align-items:center;
@@ -10,18 +15,73 @@ body {
   overscroll-behavior:none; -webkit-user-select:none; user-select:none;
   -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
 }
-header { display:flex; gap:6px; padding:10px 8px 6px; flex-wrap:wrap; justify-content:center; }
-header button {
-  font:inherit; font-size:14px; padding:7px 11px; border-radius:8px;
-  border:1px solid var(--line); background:var(--btn); color:var(--fg); cursor:pointer;
-}
-header button.on { background:var(--accent); border-color:var(--accent); color:#1e1a24; font-weight:700; }
-#snd { opacity:.8; }
-.ttl { font-weight:700; font-size:16px; align-self:center; margin-right:6px; color:var(--accent); }
-header button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#help { font-size:13px; line-height:1.45; opacity:.85; padding:0 16px 8px; text-align:center; max-width:440px; }
+/* 標題列：街機招牌字 + 有厚度的像素按鈕（按下去會沉下去） */
+header { display:flex; align-items:center; gap:6px; padding:max(10px, env(safe-area-inset-top, 0px)) 0 8px; flex-wrap:wrap; justify-content:center; }
+.ttl { margin:0 4px 0 0; font-family:var(--pixel); font-weight:400; font-size:21px; line-height:1; letter-spacing:1px; color:var(--gold);
+  text-shadow:2px 0 var(--ink), -2px 0 var(--ink), 0 2px var(--ink), 0 -2px var(--ink), 2px 2px var(--ink), -2px 2px var(--ink), 2px -2px var(--ink), -2px -2px var(--ink), 3px 4px #c2410c, 4px 5px var(--ink); }
+.hb { font-family:var(--pixel); font-size:14px; line-height:1; display:flex; align-items:center; gap:5px; height:32px; padding:0 10px; border-radius:6px; cursor:pointer;
+  color:var(--fg); background:linear-gradient(#3a3147, #2c2535); border:2px solid var(--ink); box-shadow:inset 0 2px rgba(255,255,255,.1), 0 3px var(--ink);
+  transition:transform .06s, box-shadow .06s; }
+.hb.icon { padding:0 8px; }
+.hb svg { width:14px; height:14px; fill:currentColor; shape-rendering:crispEdges; flex:none; }
+.hb:active { transform:translateY(2px); box-shadow:inset 0 2px rgba(255,255,255,.06), 0 1px var(--ink); }
+.hb:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+#stats svg { color:#7fe0ff; } #rank svg { color:var(--gold); }
+#snd .off { display:none; } #snd.mute .on { display:none; } #snd.mute .off { display:inline; } #snd.mute { color:var(--muted); }
+@media (max-width:359px) { header { gap:4px; } .ttl { font-size:16px; margin-right:2px; } .hb { padding:0 6px; gap:4px; font-size:12px; } .hb.icon { padding:0 7px; } }
+/* 武器列：放在畫面外，點選時不會誤打 */
+/* 武器列：固定一排、高度不變（畫布大小是照剩下的高度算的）；太窄就左右捲 */
+.wbar { display:flex; gap:4px; padding:0 4px 8px; justify-content:center; justify-content:safe center; flex-wrap:nowrap; overflow-x:auto; max-width:100%; box-sizing:border-box; scrollbar-width:none; }
+.wbar button { flex:none; box-sizing:border-box; height:28px; font:inherit; font-size:13px; line-height:1; white-space:nowrap; display:flex; align-items:center; gap:3px; padding:4px; border-radius:8px; border:1px solid var(--line); background:var(--btn); color:var(--fg); cursor:pointer; }
+.wbar button.on { padding-right:7px; background:var(--accent); border-color:var(--accent); color:#1e1a24; font-weight:700; }
+.wbar button:disabled { opacity:.5; cursor:default; }
+.wbar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.wbar img { width:18px; height:18px; image-rendering:pixelated; }
 #wrap { flex:1; min-height:0; width:100%; display:flex; justify-content:center; align-items:flex-start; padding-bottom:8px; box-sizing:border-box; }
-canvas { display:block; touch-action:none; border-radius:12px; }
+/* 畫布：像街機的螢幕框 */
+canvas { display:block; touch-action:none; border-radius:12px; box-shadow:0 0 0 2px var(--ink), 0 0 0 4px #3a3147, 0 14px 32px rgba(0,0,0,.55); }
+
+/* ===== 手機版：浮動武器按鈕（像 iPhone 的輔助觸控，可以拖到任何地方）===== */
+.fab { position:fixed; left:0; top:0; z-index:14; width:58px; height:58px; margin:-29px 0 0 -29px; padding:0; border-radius:18px; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; touch-action:none; -webkit-touch-callout:none;
+  background:radial-gradient(circle at 30% 22%, rgba(255,255,255,.2), transparent 55%), rgba(40,33,50,.74);
+  -webkit-backdrop-filter:blur(10px) saturate(1.4); backdrop-filter:blur(10px) saturate(1.4);
+  border:1px solid rgba(255,255,255,.16); box-shadow:inset 0 0 0 2px rgba(245,137,42,.6), 0 6px 18px rgba(0,0,0,.5);
+  transform:translate3d(var(--x, -200px), var(--y, -200px), 0); transition:scale .14s, box-shadow .14s; }
+.fab img { width:34px; height:34px; image-rendering:pixelated; pointer-events:none; }
+.fab.press { scale:.92; }
+.fab.under { opacity:0; } /* 選單打開時，中間那一圈取代按鈕 */
+.fab.drag { scale:1.1; box-shadow:inset 0 0 0 2px rgba(245,137,42,.9), 0 12px 28px rgba(0,0,0,.6); transition:scale .14s; }
+/* 長按的進度：按住時外圈一點一點亮起來，亮滿就出選單 */
+.fab::after { content:""; position:absolute; inset:-5px; border-radius:22px; pointer-events:none; opacity:0;
+  background:conic-gradient(var(--gold) calc(var(--p, 0) * 1turn), transparent 0); -webkit-mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); padding:3px; }
+.fab.press::after { opacity:1; animation:fabhold .38s linear forwards; }
+@property --p { syntax:"<number>"; inherits:false; initial-value:0; }
+@keyframes fabhold { to { --p:1; } }
+.fab:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+.fabhint { position:fixed; left:0; top:0; z-index:14; pointer-events:none; font-family:var(--pixel); font-size:12px; white-space:nowrap; color:var(--ink);
+  background:var(--gold); padding:5px 8px; border-radius:6px; box-shadow:0 3px var(--ink); transform:translate3d(var(--x), var(--y), 0) translate(-100%, -100%); animation:hintbob 1.4s ease-in-out infinite; }
+@keyframes hintbob { 50% { margin-top:-4px; } }
+
+/* 環狀選單：以按鈕為中心展開一圈武器；放不下就整圈往內移 */
+.ring { position:fixed; inset:0; z-index:15; touch-action:none;
+  background:radial-gradient(circle at var(--cx) var(--cy), rgba(20,16,26,.2) 0, rgba(14,11,18,.78) 210px); opacity:0; transition:opacity .16s; }
+.ring.open { opacity:1; }
+.ringc { position:absolute; left:0; top:0; width:104px; height:104px; margin:-52px; border-radius:50%; transform:translate(var(--cx), var(--cy));
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center; pointer-events:none;
+  background:radial-gradient(circle, rgba(18,14,23,.95) 60%, rgba(18,14,23,.6)); border:2px solid rgba(255,255,255,.08); }
+.ringc b { font-family:var(--pixel); font-weight:400; font-size:17px; color:var(--gold); line-height:1.1; }
+.ringc span { font-family:var(--pixel); font-size:11px; color:var(--muted); line-height:1.2; padding:0 8px; }
+.ring .it { position:absolute; left:0; top:0; width:54px; height:54px; margin:-27px; padding:0; border-radius:50%; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  background:#2c2535; border:2px solid var(--ink); box-shadow:inset 0 0 0 2px rgba(255,255,255,.08), 0 4px 10px rgba(0,0,0,.45);
+  transform:translate(var(--cx), var(--cy)) scale(.2); opacity:0; transition:transform .24s cubic-bezier(.2,1.5,.4,1), opacity .14s, background .1s; transition-delay:calc(var(--i) * 16ms); }
+.ring.open .it { transform:translate(var(--x), var(--y)); opacity:1; }
+.ring .it img { width:32px; height:32px; image-rendering:pixelated; pointer-events:none; }
+.ring .it.cur { box-shadow:inset 0 0 0 2px var(--gold), 0 4px 10px rgba(0,0,0,.45); }
+.ring .it.lock img { opacity:.35; filter:grayscale(1); }
+.ring.open .it.hi { transform:translate(var(--x), var(--y)) scale(1.22); background:var(--accent); transition-delay:0s; }
+.ring .it:focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
+@media (prefers-reduced-motion: reduce) { .ring, .ring .it, .fab { transition:none; } .fabhint { animation:none; } .fab.press::after { animation-duration:0s; } }
 
 /* 名字輸入與今日成績：蓋在遊戲上面的面板 */
 .ov { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; background:var(--shade); box-sizing:border-box;
@@ -86,3 +146,12 @@ td:last-child, th:last-child { text-align:right; }
 .aw li > span { min-width:0; overflow-wrap:anywhere; }
 .aw li > span i { font-style:normal; color:var(--muted); }
 .aw li.solo { display:block; color:var(--muted); line-height:1.5; }
+.lb .tag.ttl { background:transparent; color:var(--muted); border:1px solid var(--line); font-weight:400; }
+
+/* 隱藏成就 */
+.achl { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; font-size:13px; }
+.achl li { display:flex; flex-direction:column; gap:1px; padding:6px 10px; border-radius:8px; background:var(--bg); }
+.achl li b { color:var(--muted); font-weight:700; }
+.achl li.got b { color:var(--gold); }
+.achl li span { color:var(--muted); line-height:1.4; }
+.achl li.got span { color:var(--fg); }

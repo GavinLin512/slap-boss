@@ -1,6 +1,36 @@
 # 來回巴掌（beatboss）
 
-單手就能玩的洩恨小遊戲：點畫面或左右滑，對羊駝、柿子、清朝人一直甩巴掌。每天第一次進站輸入名字，記錄今天的出手次數，還有全公司的「今日怒氣榜」。
+單手就能玩的洩恨小遊戲：點畫面或左右滑，對羊駝、柿子、古菇顧一直甩巴掌。每天第一次進站輸入名字，記錄今天的出手次數，還有全公司的「今日怒氣榜」。
+
+## 玩法
+
+- **甩巴掌**：點畫面或左右滑。三個角色輪流上場，打倒換下一個。
+- **武器**：武器只改外觀、音效和特效，每一下都一樣算一下、一樣的傷害。
+  - 電腦：畫面上方的武器列，或按數字鍵 1 到 7。
+  - 手機（觸控為主、沒有滑鼠的裝置）：右下角有一顆浮動按鈕，可以拖到畫面任何地方，位置會記住。點一下或長按會叫出一圈武器；長按不放時，手指滑到武器上放開就換，滑回中間放開是取消。
+  - 在電腦上預覽手機版：網址加 `?ui=mobile`；`?ui=desktop` 強制電腦版。
+  - 鍵盤：打到的人講話會變亂碼，而且不會被打斷。
+  - 菜刀：羊駝剃毛、柿子削皮、古菇顧剃羽毛，每 3 刀處理一級。
+  - 黃金拖：全部隱藏成就解鎖後才會出現。
+- **KO 結局**：看打倒時拿的武器，固定是這一種：
+
+  | 武器 | KO 結局 |
+  | --- | --- |
+  | 手 | 沖天炮 |
+  | 電蚊拍 | 雷劈 |
+  | 雞毛撢子 | 卡車輾過 |
+  | 鍵盤 | 鍵盤砸頭 |
+  | 菜刀 | 一次剃光、削好、剃光羽毛，菜刀插在腳邊 |
+  | 藍白拖、黃金拖 | 從天而降拍扁 |
+
+  隱藏成就「什麼場面沒見過」要看過每一種結局，只算不用黃金拖就拿得到的，所以不會卡住董事長。
+- **隱藏成就和職稱**：成就從實習生一路升到董事長，職稱會顯示在排行榜上。成就進度依名字存在各自的裝置裡，換裝置不會帶過去。
+- **今日成績和今日怒氣榜**：記錄今天的出手次數，看全公司的排名。
+- **背景**：加班中的辦公室。窗外天色和牆上的時鐘跟著真實時間走，晚上會看到夜景。
+
+角色圖、古菇顧的台詞、鍵盤亂碼和部分音效取自 meme 專案（commit 73c338c）。`src/client/sprites.js` 是原樣複製的，要更新請整份重新複製；菜刀的削皮、剃羽毛是在 `weapons.js` 疊上去的，古菇顧的羽毛顏色是照 `sprites.js` 抄的，重新複製後跑一次 `npm test` 會檢查還對不對得上。
+
+標題、按鈕和遊戲裡的數字用像素字體 [DotGothic16](https://github.com/fontworks-fonts/DotGothic16)（SIL Open Font License 1.1，授權全文在 `src/client/fonts/OFL.txt`）。檔案只包含用得到的字；新增的 HUD 文字如果有字型裡沒有的字，會自動用系統字體顯示。要補字時，用 Google Fonts 的 `css2?family=DotGothic16&text=<所有要用的字>` 重新下載一份。
 
 網站跑在 Cloudflare Workers 上，紀錄存在 Cloudflare D1 資料庫。同事拿到網址就能玩，不需要任何帳號。
 
@@ -9,12 +39,18 @@
 ```
 index.html              遊戲頁面（Vite 的入口）
 src/client/main.js      遊戲本體：畫面、音效、今日成績、排行榜
-src/client/sprites.js   像素角色圖
+src/client/weapons.js   武器清單、KO 結局對照、鍵盤亂碼、菜刀的削皮和剃羽毛
+src/client/gesture.js   手機版浮動按鈕的規則：點、拖、長按的判斷，環狀選單的位置
+src/client/scene.js    背景的辦公室（像素圖，跟著真實時間變天色）
+src/client/fonts/      像素字體 DotGothic16（只包含用到的字）和它的授權
+src/client/achievements.js  隱藏成就與職稱的規則
+src/client/sprites.js   像素角色圖（從 meme 專案原樣複製）
 src/client/api.js       跟後端 API 溝通
 src/client/style.css    樣式
 src/worker/index.ts     Worker：只處理 /api/*，其他路徑由靜態檔回應
 src/worker/plays.ts     資料驗證、資料表、查詢
 test/api.test.ts        API 測試（在 Workers 執行環境裡跑，含本機 D1）
+test/*.test.ts          成就、武器、手勢、背景的測試
 cloudflare.config.ts    Worker 名稱與 D1 綁定
 demo/                   早期原型，不會被打包，也不屬於網站
 ```
@@ -26,7 +62,7 @@ demo/                   早期原型，不會被打包，也不屬於網站
 ```sh
 npm install
 npm run dev        # 開 http://localhost:5173/ ，資料存在本機模擬的 D1（.cloudflare/state）
-npm test           # API 測試
+npm test           # API、成就、武器規則的測試
 npm run check      # 型別、lint、格式
 ```
 
@@ -56,7 +92,7 @@ npm run check      # 型別、lint、格式
 
    - 第一次部署會在你的帳號自動建立名為 `beatboss-db` 的 D1 資料庫。
    - 部署完成會印出網址，通常是 `https://beatboss.<你的子網域>.workers.dev`。帳號還沒有 workers.dev 子網域的話，依畫面指示設定。
-   - 資料表不用另外建：Worker 第一次收到請求時會自己建立（`CREATE TABLE IF NOT EXISTS`）。
+   - 資料表不用另外建：Worker 第一次收到請求時會自己建立（`CREATE TABLE IF NOT EXISTS`）。之後新增的欄位（例如 `title`）也會自動補到舊資料表上。
 
 4. 打開 `https://<網址>/api/days/<今天日期，例如 2026-11-25>/plays`，看到 `{"plays":[]}` 就代表後端和資料庫都通了。
 
@@ -108,16 +144,17 @@ npm run check      # 型別、lint、格式
 | 方法 | 路徑 | 說明 |
 | --- | --- | --- |
 | GET | `/api/days/:day/plays` | 某天所有人的紀錄。帶標頭 `x-beatboss-sid: <自己的 sid>` 時，自己那筆會標成 `self: true` |
-| PUT | `/api/days/:day/plays/:sid` | 寫入或更新自己那一筆，內容是 `{ name, total, kos, maxCombo, bins, vic }` |
+| PUT | `/api/days/:day/plays/:sid` | 寫入或更新自己那一筆，內容是 `{ name, total, kos, maxCombo, bins, vic, title }`（`title` 選填） |
 
 - `day` 是玩家當地日期 `YYYY-MM-DD`。
 - `bins` 是每分鐘的次數，例如 `{ "09:10": 5 }`。
-- `vic` 是三個角色各被打幾下：`alpaca`、`persimmon`、`marketer`。
+- `vic` 是三個角色各被打幾下：`alpaca`、`persimmon`、`marketer`（古菇顧）。
+- `title` 是職稱編號，0（實習生）到 8（董事長），只升不降。
 
 ## 資料表
 
 ```sql
-plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at)  -- 主鍵 (day, sid)
+plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title)  -- 主鍵 (day, sid)
 ```
 
 舊資料不會自動刪除。要清掉某天以前的紀錄，可以自己執行（會真的刪資料，請先確認）：

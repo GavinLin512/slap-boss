@@ -11,6 +11,7 @@ export const LIMITS = {
 	bodyBytes: 64 * 1024,
 	dayWindowMs: 2 * 24 * 60 * 60 * 1000, // 只收前後兩天內的日期（日期以玩家當地時間為準）
 	rowsPerDay: 2000,
+	title: 8, // 職稱編號 0（實習生）~ 8（董事長），名稱由前端自己對照
 };
 
 export type Play = {
@@ -20,6 +21,7 @@ export type Play = {
 	maxCombo: number;
 	bins: Record<string, number>;
 	vic: Partial<Record<Kind, number>>;
+	title: number;
 };
 
 export type PublicPlay = Play & { self: boolean };
@@ -106,12 +108,18 @@ export function parsePlay(input: unknown): Result<Play> {
 	}
 	if (vicSum > total) return { ok: false, error: "vic 加總不能大於 total" };
 
-	return { ok: true, value: { name, total, kos, maxCombo, bins, vic } };
+	// 職稱是選填的：舊版頁面不會送，就當成 0
+	const title = input.title ?? 0;
+	if (typeof title !== "number" || !Number.isInteger(title) || title < 0 || title > LIMITS.title)
+		return { ok: false, error: `title 要是 0 到 ${LIMITS.title} 的整數` };
+
+	return { ok: true, value: { name, total, kos, maxCombo, bins, vic, title } };
 }
 
 // ---------------- 資料庫 ----------------
 
 // 資料表在第一次用到時自動建立（每個 Worker 實例只跑一次），部署時不必另外跑 migration。
+// 之後加的欄位放在 UPGRADES：已經存在的舊資料表會自動補上，欄位已經有了就略過。
 const SCHEMA = `CREATE TABLE IF NOT EXISTS plays (
 	day TEXT NOT NULL,
 	sid TEXT NOT NULL,
@@ -122,18 +130,38 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS plays (
 	bins TEXT NOT NULL,
 	vic TEXT NOT NULL,
 	updated_at INTEGER NOT NULL,
+	title INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (day, sid)
 ) WITHOUT ROWID`;
 
-const ready = new WeakMap<D1Database, Promise<unknown>>();
-export function ensureSchema(db: D1Database): Promise<unknown> {
+const UPGRADES = ["ALTER TABLE plays ADD COLUMN title INTEGER NOT NULL DEFAULT 0"];
+
+async function migrate(db: D1Database): Promise<void> {
+	await db.prepare(SCHEMA).run();
+	for (const sql of UPGRADES) {
+		try {
+			await db.prepare(sql).run();
+		} catch (e) {
+			if (!/duplicate column/i.test(String(e))) throw e; // 欄位已經有了 = 已經升級過
+		}
+	}
+}
+
+let ready = new WeakMap<D1Database, Promise<void>>();
+export function ensureSchema(db: D1Database): Promise<void> {
 	let p = ready.get(db);
 	if (!p) {
-		p = db.prepare(SCHEMA).run();
+		p = migrate(db);
 		p.catch(() => ready.delete(db)); // 失敗就下次再試
 		ready.set(db, p);
 	}
 	return p;
+}
+
+// 只給測試用：讓下一次查詢重新檢查資料表
+export function resetSchemaCacheForTests(): void {
+	ready = new WeakMap();
+	dayCache.clear();
 }
 
 type Row = {
@@ -144,6 +172,7 @@ type Row = {
 	max_combo: number;
 	bins: string;
 	vic: string;
+	title: number;
 };
 
 const safeJson = (s: string): Record<string, number> => {
@@ -165,7 +194,7 @@ function readDay(db: D1Database, day: string, now: number): Promise<Row[]> {
 	const rows = ensureSchema(db).then(async () => {
 		const { results } = await db
 			.prepare(
-				"SELECT sid, name, total, kos, max_combo, bins, vic FROM plays WHERE day = ?1 LIMIT ?2",
+				"SELECT sid, name, total, kos, max_combo, bins, vic, title FROM plays WHERE day = ?1 LIMIT ?2",
 			)
 			.bind(day, LIMITS.rowsPerDay)
 			.all<Row>();
@@ -192,6 +221,7 @@ export async function listDay(
 		maxCombo: r.max_combo,
 		bins: safeJson(r.bins),
 		vic: safeJson(r.vic),
+		title: r.title ?? 0,
 		self: viewerSid !== null && r.sid === viewerSid,
 	}));
 }
@@ -207,11 +237,12 @@ export async function savePlay(
 	await ensureSchema(db);
 	await db
 		.prepare(
-			`INSERT INTO plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at)
-			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+			`INSERT INTO plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 			 ON CONFLICT (day, sid) DO UPDATE SET
 			   name = excluded.name, total = excluded.total, kos = excluded.kos, max_combo = excluded.max_combo,
-			   bins = excluded.bins, vic = excluded.vic, updated_at = excluded.updated_at
+			   bins = excluded.bins, vic = excluded.vic, updated_at = excluded.updated_at,
+			   title = MAX(plays.title, excluded.title)
 			 WHERE excluded.total >= plays.total`,
 		)
 		.bind(
@@ -224,6 +255,7 @@ export async function savePlay(
 			JSON.stringify(p.bins),
 			JSON.stringify(p.vic),
 			now,
+			p.title,
 		)
 		.run();
 	dayCache.delete(day);

@@ -36,10 +36,13 @@
 
 網站跑在 Cloudflare Workers 上，紀錄存在 Cloudflare D1 資料庫。同事拿到網址就能玩，不需要任何帳號。
 
+網頁圖示和分享預覽圖（`public/` 裡的 `favicon.ico`、`icon.svg`、`apple-touch-icon.png`、`og.png`）是用遊戲的像素圖畫的，預覽圖的標題也用 DotGothic16。`index.html` 裡的分享標籤寫死了正式網址：換網址時要改 `index.html`；遊戲改名時除了改 `index.html`，也要重畫 `og.png`。
+
 ## 專案結構
 
 ```
-index.html              遊戲頁面（Vite 的入口）
+index.html              遊戲頁面（Vite 的入口），含 meta 和分享預覽標籤
+public/                 網頁圖示和分享預覽圖，原樣放到網站根目錄
 src/client/main.js      遊戲本體：畫面、音效、今日成績、排行榜
 src/client/weapons.js   武器清單、KO 結局對照、鍵盤亂碼、菜刀的削皮和剃羽毛
 src/client/gesture.js   手機版浮動按鈕的規則：點、拖、長按的判斷，環狀選單的位置

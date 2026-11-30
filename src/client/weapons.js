@@ -37,7 +37,8 @@ export function garble(text, rnd = Math.random) {
 // ---------------- 菜刀：羊駝剃毛、柿子削皮、古菇顧剃羽毛 ----------------
 export const CUT_MAX = 4;
 const CUT_PER_LEVEL = 3; // 每 3 刀處理一級，12 刀處理完
-export const cutLevel = (cuts) => Math.min(CUT_MAX, Math.floor(cuts / CUT_PER_LEVEL));
+// 沒有刀數（例如排行榜畫的「被打過的樣子」）當成 0 刀；不然會算出 NaN，羊駝的毛會畫成一整塊
+export const cutLevel = (cuts) => Math.min(CUT_MAX, Math.floor((cuts || 0) / CUT_PER_LEVEL));
 
 // 柿子削掉皮之後的果肉：原本的皮色（亮、暗、反光）各自換成淡黃的果肉色
 const FLESH = { O: '#ffd58f', q: '#e9a95c', y: '#fff0c4' };

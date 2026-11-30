@@ -51,6 +51,10 @@ describe("菜刀", () => {
 		expect([0, 2, 3, 6, 12, 99].map(cutLevel)).toEqual([0, 0, 1, 2, 4, CUT_MAX]);
 	});
 
+	it("沒有刀數就當成 0 刀，不會算出 NaN（排行榜的羊駝曾因此變成一塊白色方塊）", () => {
+		expect([undefined, null, NaN].map((n) => cutLevel(n))).toEqual([0, 0, 0]);
+	});
+
 	it("柿子：一級一級往下削，削完就沒有橘色的皮", () => {
 		const skin = ["O", "q", "y"];
 		const left = [0, 1, 2, 3, 4].map((lv) => count(peel(build("persimmon") as G, lv), skin));

@@ -196,7 +196,7 @@ const Stats = {
   name: '',
   sid: '', // 這台裝置今天、這個名字的紀錄編號；也是寫入憑證，不會出現在伺服器的回應裡
   mine: null,
-  others: { total: 0, kos: 0, maxCombo: 0, bins: {} },
+  others: { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} },
   dirty: false,
   writing: false,
   synced: false,
@@ -206,8 +206,8 @@ const Stats = {
     addEventListener('pagehide', () => { void this.flush(true); ach((A) => A.flush()); });
   },
   needName() { return !ls.get('beatboss-name') || ls.get('beatboss-name-day') !== this.day; },
-  blank() { return { name: this.name, total: 0, kos: 0, maxCombo: 0, bins: {}, vic: {} }; },
-  copy(d) { return { ...this.blank(), name: this.name, total: d.total || 0, kos: d.kos || 0, maxCombo: d.maxCombo || 0, bins: { ...d.bins }, vic: { ...d.vic } }; },
+  blank() { return { name: this.name, total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {}, vic: {} }; },
+  copy(d) { return { ...this.blank(), name: this.name, total: d.total || 0, kos: d.kos || 0, maxCombo: d.maxCombo || 0, maxRate: d.maxRate || 0, bins: { ...d.bins }, vic: { ...d.vic } }; },
   localKey() { return `beatboss-plays-${this.day}`; },
   localAll() { try { return JSON.parse(ls.get(this.localKey()) || '{}') || {}; } catch { return {}; } },
   saveLocal() { const all = this.localAll(); all[this.sid] = this.mine; ls.set(this.localKey(), JSON.stringify(all)); },
@@ -223,7 +223,7 @@ const Stats = {
     ls.set(sk, this.sid);
     const local = this.localAll()[this.sid];
     this.mine = local && local.name === name ? this.copy(local) : this.blank();
-    this.others = { total: 0, kos: 0, maxCombo: 0, bins: {} };
+    this.others = { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} };
     Ach = achFor(name);
     if (Ach.rank() > 0) this.dirty = true; // 讓伺服器知道你的職稱
     renderWeapons(); // 換了名字，黃金拖是否解鎖也跟著換
@@ -246,7 +246,7 @@ const Stats = {
   },
   absorb(docs, adoptOwn = false) {
     if (!this.mine) return;
-    const o = { total: 0, kos: 0, maxCombo: 0, bins: {} };
+    const o = { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} };
     for (const d of docs) {
       if (!d || d.name !== this.name) continue;
       if (d.self) {
@@ -257,6 +257,7 @@ const Stats = {
       o.total += d.total || 0;
       o.kos += d.kos || 0;
       o.maxCombo = Math.max(o.maxCombo, d.maxCombo || 0);
+      o.maxRate = Math.max(o.maxRate, d.maxRate || 0);
       for (const [k, v] of Object.entries(d.bins || {})) o.bins[k] = (o.bins[k] || 0) + (Number(v) || 0);
     }
     this.others = o;
@@ -273,12 +274,14 @@ const Stats = {
   },
   ko() { if (this.mine) { this.mine.kos++; this.touch(); } },
   combo(n) { if (this.mine && n > this.mine.maxCombo) { this.mine.maxCombo = n; this.touch(); } },
+  // 手速：今天最快 1 秒打幾下（跟成就一樣，空揮也算）
+  rate(n) { if (this.mine && n > this.mine.maxRate) { this.mine.maxRate = n; this.touch(); } },
   total() { return (this.mine ? this.mine.total : 0) + this.others.total; },
   merged() {
     const m = this.mine || this.blank();
     const bins = { ...this.others.bins };
     for (const [k, v] of Object.entries(m.bins)) bins[k] = (bins[k] || 0) + v;
-    return { total: m.total + this.others.total, kos: m.kos + this.others.kos, maxCombo: Math.max(m.maxCombo, this.others.maxCombo), bins };
+    return { total: m.total + this.others.total, kos: m.kos + this.others.kos, maxCombo: Math.max(m.maxCombo, this.others.maxCombo), maxRate: Math.max(m.maxRate, this.others.maxRate), bins };
   },
   // 只在有新紀錄時寫，一次只寫一筆；離開頁面時用 keepalive 讓請求送得出去
   async flush(leaving = false) {
@@ -286,7 +289,7 @@ const Stats = {
     this.writing = true;
     this.dirty = false;
     const m = this.mine;
-    const body = { name: m.name, total: m.total, kos: m.kos, maxCombo: m.maxCombo, bins: { ...m.bins }, vic: { ...m.vic }, title: Ach ? Ach.rank() : 0 };
+    const body = { name: m.name, total: m.total, kos: m.kos, maxCombo: m.maxCombo, maxRate: m.maxRate, bins: { ...m.bins }, vic: { ...m.vic }, title: Ach ? Ach.rank() : 0 };
     this.saveLocal();
     try {
       await api.save(this.day, this.sid, body, leaving);
@@ -1129,6 +1132,7 @@ const D = {
     this.lastSlap = now;
     // 手速量的是手，換人空檔的空揮也算；不然打倒一個要等下一個上場，第 1 輪怎麼打都到不了門檻
     const rate = this.speed.hit(now);
+    Stats.rate(rate);
     ach((A) => A.speed(rate));
     const f = this.f;
     const cy = f ? f.y - 20 : 340;
@@ -1416,6 +1420,7 @@ function renderStats() {
   $('stTotal').textContent = m.total;
   $('stKo').textContent = m.kos;
   $('stCombo').textContent = m.maxCombo;
+  $('stRate').textContent = m.maxRate;
   const chart = $('chart'), tip = $('tip'), table = $('stTable');
   tip.hidden = true;
   chart.textContent = '';
@@ -1502,11 +1507,12 @@ function aggregate(docs, mine) {
     const name = normName(d && d.name);
     if (!name) return;
     let r = by.get(name);
-    if (!r) { r = { name, total: 0, kos: 0, maxCombo: 0, vic: { alpaca: 0, persimmon: 0, marketer: 0 }, first: '', last: '', lunch: 0, title: 0 }; by.set(name, r); }
+    if (!r) { r = { name, total: 0, kos: 0, maxCombo: 0, maxRate: 0, vic: { alpaca: 0, persimmon: 0, marketer: 0 }, first: '', last: '', lunch: 0, title: 0 }; by.set(name, r); }
     r.title = Math.max(r.title, Math.min(RANKS.length - 1, num(d.title)));
     r.total += num(d.total);
     r.kos += num(d.kos);
     r.maxCombo = Math.max(r.maxCombo, num(d.maxCombo));
+    r.maxRate = Math.max(r.maxRate, num(d.maxRate));
     const vic = d.vic && typeof d.vic === 'object' ? d.vic : {};
     for (const k of KINDS) r.vic[k] += num(vic[k]);
     const bins = d.bins && typeof d.bins === 'object' ? d.bins : {};
@@ -1529,6 +1535,7 @@ const tierOf = (t) => (TIERS.find(([min]) => t >= min) || [0, '還沒出手'])[1
 const favOf = (r) => { const k = KINDS.reduce((a, b) => (r.vic[b] > r.vic[a] ? b : a)); return r.vic[k] > 0 ? k : ''; };
 const AWARDS = [
   { label: '連打狂魔', val: (r) => r.maxCombo, min: 5, say: (r) => `最高 ${r.maxCombo} 連打` },
+  { label: '手速最快', val: (r) => r.maxRate, min: 5, say: (r) => `1 秒打了 ${r.maxRate} 下` },
   { label: 'KO 收割機', val: (r) => r.kos, min: 1, say: (r) => `打倒 ${r.kos} 個` },
   { label: '老闆剋星', val: (r) => r.vic.alpaca, min: 1, say: (r) => `打羊駝 ${fmtN(r.vic.alpaca)} 下` },
   { label: 'IT 的惡夢', val: (r) => r.vic.persimmon, min: 1, say: (r) => `打柿子 ${fmtN(r.vic.persimmon)} 下` },

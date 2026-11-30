@@ -27,7 +27,7 @@
 - **隱藏成就和職稱**：職稱只看「打多少、打多快」：出手次數、連打（手不能停）、手速（任何 1 秒內打幾下，連打數字下面會即時顯示）、打倒幾個，以及打到一定程度就會看到的變化（官帽飛掉、毛打光、藍屏）。解鎖越多職稱越高，從實習生一路升到董事長，職稱會顯示在排行榜上。
 - **彩蛋**：換武器才拿得到的成就，引導大家試試每一種武器和 KO 結局，不算進職稱。隱藏成就和彩蛋全部集滿，送黃金拖。
 - 成就和彩蛋的進度依名字存在各自的裝置裡，換裝置不會帶過去。
-- **今日成績和今日怒氣榜**：記錄今天的出手次數，看全公司的排名。
+- **今日成績和今日怒氣榜**：記錄今天的出手次數、最高連打和最快手速，看全公司的排名；怒氣榜的頒獎有「手速最快」。
 - **背景**：加班中的辦公室。窗外天色和牆上的時鐘跟著真實時間走，晚上會看到夜景。
 
 角色圖、古菇顧的台詞、鍵盤亂碼和部分音效取自 meme 專案（commit 73c338c）。`src/client/sprites.js` 是原樣複製的，要更新請整份重新複製；菜刀的削皮、剃羽毛是在 `weapons.js` 疊上去的，古菇顧的羽毛顏色是照 `sprites.js` 抄的，重新複製後跑一次 `npm test` 會檢查還對不對得上。
@@ -94,7 +94,7 @@ npm run check      # 型別、lint、格式
 
    - 第一次部署會在你的帳號自動建立名為 `beatboss-db` 的 D1 資料庫。
    - 部署完成會印出網址，通常是 `https://beatboss.<你的子網域>.workers.dev`。帳號還沒有 workers.dev 子網域的話，依畫面指示設定。
-   - 資料表不用另外建：Worker 第一次收到請求時會自己建立（`CREATE TABLE IF NOT EXISTS`）。之後新增的欄位（例如 `title`）也會自動補到舊資料表上。
+   - 資料表不用另外建：Worker 第一次收到請求時會自己建立（`CREATE TABLE IF NOT EXISTS`）。之後新增的欄位（例如 `title`、`max_rate`）也會自動補到舊資料表上。
 
 4. 打開 `https://<網址>/api/days/<今天日期，例如 2026-11-25>/plays`，看到 `{"plays":[]}` 就代表後端和資料庫都通了。
 
@@ -120,6 +120,7 @@ npm run check      # 型別、lint、格式
 
 - 名字 1 到 16 個字。
 - 次數必須是非負整數，上限一百萬。
+- 手速（1 秒最多幾下）上限 20：遊戲裡兩下最少隔 55 毫秒，1 秒最多 19 下。
 - 時間格式要正確。
 - 日期只收前後兩天。
 - 內容大小有上限。
@@ -146,17 +147,18 @@ npm run check      # 型別、lint、格式
 | 方法 | 路徑 | 說明 |
 | --- | --- | --- |
 | GET | `/api/days/:day/plays` | 某天所有人的紀錄。帶標頭 `x-beatboss-sid: <自己的 sid>` 時，自己那筆會標成 `self: true` |
-| PUT | `/api/days/:day/plays/:sid` | 寫入或更新自己那一筆，內容是 `{ name, total, kos, maxCombo, bins, vic, title }`（`title` 選填） |
+| PUT | `/api/days/:day/plays/:sid` | 寫入或更新自己那一筆，內容是 `{ name, total, kos, maxCombo, maxRate, bins, vic, title }`（`maxRate`、`title` 選填） |
 
 - `day` 是玩家當地日期 `YYYY-MM-DD`。
 - `bins` 是每分鐘的次數，例如 `{ "09:10": 5 }`。
 - `vic` 是三個角色各被打幾下：`alpaca`、`persimmon`、`marketer`（古菇顧）。
 - `title` 是職稱編號，0（實習生）到 8（董事長），只升不降。
+- `maxRate` 是今天任何 1 秒內最多打幾下（0 到 20），只升不降。
 
 ## 資料表
 
 ```sql
-plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title)  -- 主鍵 (day, sid)
+plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title, max_rate)  -- 主鍵 (day, sid)
 ```
 
 舊資料不會自動刪除。要清掉某天以前的紀錄，可以自己執行（會真的刪資料，請先確認）：

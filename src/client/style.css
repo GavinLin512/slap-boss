@@ -98,7 +98,9 @@ canvas { display:block; touch-action:none; border-radius:12px; box-shadow:0 0 0 
 .ghost { font:inherit; font-size:13px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
 .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .row h2 { min-width:0; overflow-wrap:anywhere; }
-.nums { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.nums { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+/* 手機寬度放不下四格（數字大了會擠出去、說明會折行），改成兩排 */
+@media (max-width:479px) { .nums { grid-template-columns:repeat(2, minmax(0, 1fr)); row-gap:12px; } }
 .nums div { display:flex; flex-direction:column; gap:2px; }
 .nums b { font-size:26px; font-variant-numeric:tabular-nums; }
 .nums span { font-size:12px; color:var(--muted); }

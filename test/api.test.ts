@@ -37,9 +37,9 @@ const play = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-// 要放在最前面：它會換掉整張資料表，模擬正式環境裡還沒有 title 欄位的舊資料表
+// 要放在最前面：它會換掉整張資料表，模擬正式環境裡還沒有 title、max_rate 欄位的舊資料表
 describe("舊資料表自動升級", () => {
-	it("cd76804 版的資料表（沒有 title）會自動補上欄位，舊資料還在", async () => {
+	it("cd76804 版的資料表（沒有 title、max_rate）會自動補上欄位，舊資料還在", async () => {
 		const db = env.DB;
 		await db.prepare("DROP TABLE IF EXISTS plays").run();
 		await db
@@ -59,14 +59,15 @@ describe("舊資料表自動升級", () => {
 
 		const before = await listDay(db, today, "oldrow0001");
 		expect(before).toEqual([
-			expect.objectContaining({ name: "老玩家", total: 7, title: 0, self: true }),
+			expect.objectContaining({ name: "老玩家", total: 7, title: 0, maxRate: 0, self: true }),
 		]);
 		await savePlay(db, today, "oldrow0001", {
 			...play({ name: "老玩家", total: 9, kos: 0, maxCombo: 7, bins: {}, vic: {} }),
 			title: 3,
+			maxRate: 11,
 		} as never);
 		const after = await listDay(db, today, "oldrow0001", Date.now() + 10_000);
-		expect(after[0]).toMatchObject({ total: 9, title: 3 });
+		expect(after[0]).toMatchObject({ total: 9, title: 3, maxRate: 11 });
 
 		// 再檢查一次（欄位已經有了）不會出錯
 		resetSchemaCacheForTests();
@@ -162,6 +163,24 @@ describe("PUT 然後 GET", () => {
 		expect(plays.find((p) => p.self)).toMatchObject({ total: 12, title: 4 });
 	});
 
+	it("手速（maxRate）存得進去；沒送就是 0；只升不降", async () => {
+		const a = newSid();
+		const b = newSid();
+		await put(a, play({ name: "手很快", maxRate: 14 }));
+		await put(b, play({ name: "沒送手速" }));
+		let { plays } = await list(a);
+		expect(plays.find((p) => p.name === "手很快")).toMatchObject({ maxRate: 14, self: true });
+		expect(plays.find((p) => p.name === "沒送手速")).toMatchObject({ maxRate: 0 });
+		// total 變多但手速比較慢（例如比較舊的請求晚到）：手速不會被蓋回去
+		await put(a, play({ name: "手很快", total: 13, bins: { "09:10": 13 }, maxRate: 9 }));
+		({ plays } = await list(a));
+		expect(plays.find((p) => p.self)).toMatchObject({ total: 13, maxRate: 14 });
+		// 只是空揮變快、total 沒變，也會更新
+		await put(a, play({ name: "手很快", total: 13, bins: { "09:10": 13 }, maxRate: 17 }));
+		({ plays } = await list(a));
+		expect(plays.find((p) => p.self)).toMatchObject({ total: 13, maxRate: 17 });
+	});
+
 	it("名字前後空白會去掉、中間空白會合併", async () => {
 		const sid = newSid();
 		await put(sid, play({ name: "  阿   華  " }));
@@ -204,6 +223,10 @@ describe("拒收不合法的資料", () => {
 		["title 是負數", play({ title: -1 })],
 		["title 不是整數", play({ title: 1.5 })],
 		["title 是字串", play({ title: "董事長" })],
+		["maxRate 超過 1 秒 20 下", play({ maxRate: 21 })],
+		["maxRate 是負數", play({ maxRate: -1 })],
+		["maxRate 不是整數", play({ maxRate: 1.5 })],
+		["maxRate 是字串", play({ maxRate: "很快" })],
 		["內容是陣列", [1, 2, 3]],
 		["內容不是 JSON", "not json"],
 	];

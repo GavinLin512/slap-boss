@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ACH, RANKS, createAch, rankOf, titleName } from "../src/client/achievements.js";
+import {
+	ACH,
+	RANKS,
+	createAch,
+	createSpeed,
+	rankOf,
+	titleName,
+} from "../src/client/achievements.js";
 
 // 算職稱的成就（不含彩蛋）
 const RANKED = ACH.filter((a) => !a.egg);
@@ -130,6 +137,53 @@ describe("解鎖", () => {
 		const a2 = createAch({ store, koTypes: ["rocket", "bolt"] });
 		expect(a2.has("hat")).toBe(true);
 		expect(a2.progress().kos).toBe(1);
+	});
+});
+
+describe("手速", () => {
+	const SPEEDS = ACH.filter((a) => a.speed).map((a) => a.speed as number);
+
+	it("算的是最近 1 秒內打幾下，超過 1 秒的不算", () => {
+		const sp = createSpeed();
+		expect(sp.hit(0)).toBe(1);
+		expect(sp.hit(400)).toBe(2);
+		expect(sp.hit(999)).toBe(3);
+		expect(sp.hit(1000)).toBe(3); // 第 0 毫秒那一下剛好滿 1 秒，不算
+		expect(sp.rate(1500)).toBe(2); // 停手之後慢慢掉
+		expect(sp.rate(3000)).toBe(0);
+	});
+
+	it("門檻打得到：遊戲裡兩下最少隔 55 毫秒（main.js 的 slap），1 秒最多 19 下", () => {
+		const sp = createSpeed();
+		let best = 0;
+		for (let t = 0; t < 2000; t += 55) best = Math.max(best, sp.hit(t));
+		expect(best).toBe(19);
+		for (const n of SPEEDS) expect(n).toBeLessThan(best);
+	});
+
+	it("打到門檻就解鎖，並記下最快的紀錄", () => {
+		const store = memStore();
+		const ach = createAch({ store });
+		ach.speed(9);
+		expect(ach.has("speed10")).toBe(false);
+		expect(ach.progress().speed).toBe(9);
+		ach.speed(12);
+		expect(ach.has("speed10")).toBe(true);
+		expect(ach.has("speed15")).toBe(false);
+		ach.speed(5); // 慢下來不會蓋掉紀錄
+		expect(ach.progress().speed).toBe(12);
+		ach.speed(15);
+		expect(ach.has("speed15")).toBe(true);
+	});
+
+	it("最快紀錄存在存檔裡，重新載入還在；壞掉的值當成 0", () => {
+		const store = memStore();
+		const a1 = createAch({ store });
+		a1.speed(7);
+		a1.flush();
+		expect(createAch({ store }).progress().speed).toBe(7);
+		const bad = createAch({ store: memStore({ got: {}, kos: [], speed: "很快" }) });
+		expect(bad.progress().speed).toBe(0);
 	});
 });
 

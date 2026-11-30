@@ -1,6 +1,6 @@
 // 隱藏成就、彩蛋與職稱。純資料與規則：存檔、畫面提示由呼叫端傳進來（方便測試）。
 // 設計原則：
-// - 職稱只看「打多少、打多快」：成就都是出手次數、連打、打倒幾個，任何人打得夠多就拿得到。
+// - 職稱只看「打多少、打多快」：成就都是出手次數、連打、手速、打倒幾個，任何人打得夠多、夠快就拿得到。
 // - 彩蛋（egg）是換武器才拿得到的，引導大家試試各種武器和 KO 結局；不算進職稱。
 // - 成就和彩蛋全部集滿，送黃金拖。
 // 架構參考 meme 專案 src/main.js 的 ACH / RANKS / Ach（73c338c）。
@@ -9,9 +9,12 @@ export const ACH = [
   // 出手次數
   { id: 'first', name: '第一巴掌', desc: '打出第一下', hint: '點一下畫面就好。' },
   { id: 'k1000', name: '千手觀音', desc: '一天出手 1000 下', hint: '今天的手還很有力。' },
-  // 手速
-  { id: 'combo30', name: '手速驚人', desc: '連打 30 下', hint: '手不要停。' },
+  // 連打：比久，手不能停
+  { id: 'combo30', name: '欲罷不能', desc: '連打 30 下', hint: '手不要停。' },
   { id: 'combo100', name: '停不下來', desc: '連打 100 下', hint: '真的不要停。' },
+  // 手速：比快，任何 1 秒內打幾下（speed：要打到幾下）
+  { id: 'speed10', name: '手速驚人', desc: '1 秒內打 10 下', hint: '比的是快，不是久。', speed: 10 },
+  { id: 'speed15', name: '無影手', desc: '1 秒內打 15 下', hint: '快到看不見手。', speed: 15 },
   // 打倒幾個
   { id: 'sweep', name: '一輪清場', desc: '一輪把三個人都打倒', hint: '三個都打倒看看。' },
   { id: 'round5', name: '加班到天亮', desc: '打到第 5 輪', hint: '一輪又一輪…' },
@@ -61,6 +64,7 @@ export function createAch({ store, koTypes = /** @type {string[]} */ ([]), list 
     if (!d || typeof d !== 'object') d = {};
     if (!d.got || typeof d.got !== 'object') d.got = {};
     if (!Array.isArray(d.kos)) d.kos = [];
+    d.speed = Math.max(0, Math.floor(Number(d.speed) || 0)); // 最快 1 秒打幾下
     return d;
   };
   const ranked = list.filter((a) => !a.egg);
@@ -93,13 +97,31 @@ export function createAch({ store, koTypes = /** @type {string[]} */ ([]), list 
       if (!d.kos.includes(type)) { d.kos.push(type); dirty = true; }
       if (koTypes.length && koTypes.every((t) => d.kos.includes(t))) api.unlock('allKO');
     },
+    // 手速：n 是最近 1 秒內打了幾下。記下最快的紀錄，打到門檻就解鎖
+    speed(n) {
+      load();
+      if (n > d.speed) { d.speed = n; dirty = true; }
+      for (const a of list) if (a.speed && n >= a.speed) api.unlock(a.id);
+    },
     // 看過的結局平常只記在記憶體，定時或離開頁面時再存
     flush() {
       if (!dirty || !d) return;
       dirty = false;
       try { store.save(d); } catch { /* 存不了就算了 */ }
     },
-    progress: () => ({ kos: koTypes.filter((t) => load().kos.includes(t)).length, koTotal: koTypes.length }),
+    progress: () => ({ kos: koTypes.filter((t) => load().kos.includes(t)).length, koTotal: koTypes.length, speed: load().speed }),
   };
   return api;
+}
+
+// 手速計：最近 windowMs 毫秒內出手幾下（滑動視窗）。now 是 performance.now() 這種毫秒時間
+export function createSpeed(windowMs = 1000) {
+  const ts = [];
+  const drop = (now) => { while (ts.length && now - ts[0] >= windowMs) ts.shift(); };
+  return {
+    // 出手一下，回傳包含這一下在內、最近 1 秒打了幾下
+    hit(now) { drop(now); ts.push(now); return ts.length; },
+    // 現在的手速（停手之後會慢慢掉回 0）
+    rate(now) { drop(now); return ts.length; },
+  };
 }

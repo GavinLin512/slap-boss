@@ -1,6 +1,6 @@
 import { build } from './sprites.js';
 import { api } from './api.js';
-import { RANKS, createAch, titleName } from './achievements.js';
+import { RANKS, createAch, createSpeed, titleName } from './achievements.js';
 import { CUT_MAX, EXTRA_SPRITES, FIN_LINE, KO_NAME, KO_TYPES, WEAPONS, cutLevel, decorate, garble } from './weapons.js';
 import { BOARD, CELL, CLOCK, SCENE_H, SCENE_W, buildScene } from './scene.js';
 import { LONG_MS, PICK_PX, clampPos, createPress, fromFrac, pressEnd, pressMove, pressTick, ringHit, ringLayout, toFrac } from './gesture.js';
@@ -1113,6 +1113,7 @@ const D = {
     this.out = null;
     this.nextT = 0;
     this.lastSlap = 0;
+    this.speed = createSpeed(); // 手速：最近 1 秒打幾下
     this.spawn();
   },
   spawn() {
@@ -1126,6 +1127,9 @@ const D = {
     const now = performance.now();
     if (now - this.lastSlap < 55) return;
     this.lastSlap = now;
+    // 手速量的是手，換人空檔的空揮也算；不然打倒一個要等下一個上場，第 1 輪怎麼打都到不了門檻
+    const rate = this.speed.hit(now);
+    ach((A) => A.speed(rate));
     const f = this.f;
     const cy = f ? f.y - 20 : 340;
     const w = Weapon.current();
@@ -1244,6 +1248,9 @@ const D = {
       ctx.scale(pop, pop);
       outlined(`${this.combo} 連打`, 0, 0, 28 + Math.min(this.combo, 30) * 0.6, this.combo >= 15 ? '#ff6b6b' : '#ffd84a', 1, true);
       ctx.restore();
+      // 手速：打到手速成就的門檻會變色
+      const rate = this.speed.rate(now);
+      txt(`1 秒 ${rate} 下`, 180, 584, { size: 15, color: rate >= 15 ? '#ff6b6b' : rate >= 10 ? '#ffd84a' : '#cfc8dc', pixel: true });
     }
     txt('點，或左右來回滑', 180, 612, { size: 13, color: '#8d8399', pixel: true });
   },
@@ -1389,7 +1396,8 @@ function renderAch() {
   head.textContent = `隱藏成就 ${Ach.count()} / ${Ach.total()}・職稱：${titleName(Ach.rank())}`;
   eggHead.textContent = `彩蛋 ${Ach.eggCount()} / ${Ach.eggs.length}・不算職稱，全部集滿送黃金拖`;
   const pg = Ach.progress();
-  const extra = { allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）` };
+  const best = pg.speed ? `（目前最快 1 秒 ${pg.speed} 下）` : '';
+  const extra = { allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）`, speed10: best, speed15: best };
   const fill = (ul, items) => {
     const got = items.filter((a) => Ach.has(a.id)), locked = items.filter((a) => !Ach.has(a.id));
     for (const a of [...got, ...locked]) {

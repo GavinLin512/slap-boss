@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1e1a24">
-<title>來回巴掌</title>
+<title>吃我Ｎ掌</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/src/client/style.css">
 </head>
 <body>
 <header>
-  <h1 class="ttl">來回巴掌</h1>
+  <h1 class="ttl">吃我Ｎ掌</h1>
   <button id="stats" class="hb" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 10h10v1H1zM2 6h2v4H2zM5 3h2v7H5zM8 5h2v5H8z"/></svg><span>今日成績</span></button>
   <button id="rank" class="hb" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h6v3H3zM4 4h4v1H4zM5 5h2v2H5zM4 7h4v1H4zM3 8h6v2H3zM1 1h2v1H2v2h1v1H1zM9 1h2v4H9V4h1V2H9z"/></svg><span>排行榜</span></button>
   <button id="snd" class="hb icon" type="button" aria-label="音效：開"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4h2l3-3h1v10H6L3 8H1z"/><path class="on" d="M8 4h1v4H8zM10 2h1v8h-1z"/><path class="off" d="M8 4h1v1H8zM10 4h1v1h-1zM9 5h1v2H9zM8 7h1v1H8zM10 7h1v1h-1z"/></svg></button>
@@ -42,6 +42,7 @@
       <div><b id="stTotal">0</b><span>今日出手</span></div>
       <div><b id="stKo">0</b><span>打倒幾個</span></div>
       <div><b id="stCombo">0</b><span>最高連打</span></div>
+      <div><b id="stRate">0</b><span>1 秒最多幾下</span></div>
     </div>
     <div class="chartHead">每段時間的出手次數<span id="stBin"></span></div>
     <div id="chartWrap"><div id="chart"></div><div id="tip" hidden></div></div>
@@ -49,6 +50,8 @@
     <details><summary>明細</summary><table id="stTable"></table></details>
     <div class="sec" id="achHead">隱藏成就</div>
     <ul id="achList" class="achl"></ul>
+    <div class="sec" id="eggHead">彩蛋</div>
+    <ul id="eggList" class="achl"></ul>
     <div><button id="rename" class="ghost" type="button">不是你？改名字</button></div>
   </div>
 </div>

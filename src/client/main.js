@@ -1,6 +1,6 @@
 import { build } from './sprites.js';
 import { api } from './api.js';
-import { RANKS, createAch, titleName } from './achievements.js';
+import { RANKS, createAch, createSpeed, titleName } from './achievements.js';
 import { CUT_MAX, EXTRA_SPRITES, FIN_LINE, KO_NAME, KO_TYPES, WEAPONS, cutLevel, decorate, garble } from './weapons.js';
 import { BOARD, CELL, CLOCK, SCENE_H, SCENE_W, buildScene } from './scene.js';
 import { LONG_MS, PICK_PX, clampPos, createPress, fromFrac, pressEnd, pressMove, pressTick, ringHit, ringLayout, toFrac } from './gesture.js';
@@ -174,14 +174,14 @@ function achFor(name) {
   const key = `beatboss-ach-${name}`;
   return createAch({
     store: { load: () => JSON.parse(ls.get(key) || 'null'), save: (d) => ls.set(key, JSON.stringify(d)) },
-    rantLines: LINES.marketer.rant,
     koTypes: KO_TYPES,
     onUnlock: (a, before, after) => {
-      showToast(a.name, `隱藏成就解鎖・${a.desc}`, '#ffd84a', 'fanfare');
-      if (after > before) {
-        const top = after === RANKS.length - 1;
-        showToast(top ? '全成就解鎖！' : `升官了！${titleName(after)}`, top ? `升任${titleName(after)}・獲得黃金拖` : `解鎖 ${Ach.count()} / ${Ach.total()} 個成就`, '#7fe0ff', 'promote');
-        if (top) renderWeapons();
+      showToast(a.name, `${a.egg ? '彩蛋' : '隱藏成就'}解鎖・${a.desc}`, '#ffd84a', 'fanfare');
+      if (after > before) showToast(`升官了！${titleName(after)}`, `解鎖 ${Ach.count()} / ${Ach.total()} 個成就`, '#7fe0ff', 'promote');
+      // 只會在最後一個解鎖的那一刻成立一次（已經解鎖的不會再呼叫 onUnlock）
+      if (Ach.all()) {
+        showToast('全部集滿！', '成就和彩蛋都到手・獲得黃金拖', '#ffd84a', 'promote');
+        renderWeapons();
       }
       Stats.touch(); // 職稱要同步到伺服器，就算沒有新出手
       if (!statBox.hidden) renderStats();
@@ -196,7 +196,7 @@ const Stats = {
   name: '',
   sid: '', // 這台裝置今天、這個名字的紀錄編號；也是寫入憑證，不會出現在伺服器的回應裡
   mine: null,
-  others: { total: 0, kos: 0, maxCombo: 0, bins: {} },
+  others: { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} },
   dirty: false,
   writing: false,
   synced: false,
@@ -206,8 +206,8 @@ const Stats = {
     addEventListener('pagehide', () => { void this.flush(true); ach((A) => A.flush()); });
   },
   needName() { return !ls.get('beatboss-name') || ls.get('beatboss-name-day') !== this.day; },
-  blank() { return { name: this.name, total: 0, kos: 0, maxCombo: 0, bins: {}, vic: {} }; },
-  copy(d) { return { ...this.blank(), name: this.name, total: d.total || 0, kos: d.kos || 0, maxCombo: d.maxCombo || 0, bins: { ...d.bins }, vic: { ...d.vic } }; },
+  blank() { return { name: this.name, total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {}, vic: {} }; },
+  copy(d) { return { ...this.blank(), name: this.name, total: d.total || 0, kos: d.kos || 0, maxCombo: d.maxCombo || 0, maxRate: d.maxRate || 0, bins: { ...d.bins }, vic: { ...d.vic } }; },
   localKey() { return `beatboss-plays-${this.day}`; },
   localAll() { try { return JSON.parse(ls.get(this.localKey()) || '{}') || {}; } catch { return {}; } },
   saveLocal() { const all = this.localAll(); all[this.sid] = this.mine; ls.set(this.localKey(), JSON.stringify(all)); },
@@ -223,7 +223,7 @@ const Stats = {
     ls.set(sk, this.sid);
     const local = this.localAll()[this.sid];
     this.mine = local && local.name === name ? this.copy(local) : this.blank();
-    this.others = { total: 0, kos: 0, maxCombo: 0, bins: {} };
+    this.others = { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} };
     Ach = achFor(name);
     if (Ach.rank() > 0) this.dirty = true; // 讓伺服器知道你的職稱
     renderWeapons(); // 換了名字，黃金拖是否解鎖也跟著換
@@ -246,7 +246,7 @@ const Stats = {
   },
   absorb(docs, adoptOwn = false) {
     if (!this.mine) return;
-    const o = { total: 0, kos: 0, maxCombo: 0, bins: {} };
+    const o = { total: 0, kos: 0, maxCombo: 0, maxRate: 0, bins: {} };
     for (const d of docs) {
       if (!d || d.name !== this.name) continue;
       if (d.self) {
@@ -257,6 +257,7 @@ const Stats = {
       o.total += d.total || 0;
       o.kos += d.kos || 0;
       o.maxCombo = Math.max(o.maxCombo, d.maxCombo || 0);
+      o.maxRate = Math.max(o.maxRate, d.maxRate || 0);
       for (const [k, v] of Object.entries(d.bins || {})) o.bins[k] = (o.bins[k] || 0) + (Number(v) || 0);
     }
     this.others = o;
@@ -273,12 +274,14 @@ const Stats = {
   },
   ko() { if (this.mine) { this.mine.kos++; this.touch(); } },
   combo(n) { if (this.mine && n > this.mine.maxCombo) { this.mine.maxCombo = n; this.touch(); } },
+  // 手速：今天最快 1 秒打幾下（跟成就一樣，空揮也算）
+  rate(n) { if (this.mine && n > this.mine.maxRate) { this.mine.maxRate = n; this.touch(); } },
   total() { return (this.mine ? this.mine.total : 0) + this.others.total; },
   merged() {
     const m = this.mine || this.blank();
     const bins = { ...this.others.bins };
     for (const [k, v] of Object.entries(m.bins)) bins[k] = (bins[k] || 0) + v;
-    return { total: m.total + this.others.total, kos: m.kos + this.others.kos, maxCombo: Math.max(m.maxCombo, this.others.maxCombo), bins };
+    return { total: m.total + this.others.total, kos: m.kos + this.others.kos, maxCombo: Math.max(m.maxCombo, this.others.maxCombo), maxRate: Math.max(m.maxRate, this.others.maxRate), bins };
   },
   // 只在有新紀錄時寫，一次只寫一筆；離開頁面時用 keepalive 讓請求送得出去
   async flush(leaving = false) {
@@ -286,7 +289,7 @@ const Stats = {
     this.writing = true;
     this.dirty = false;
     const m = this.mine;
-    const body = { name: m.name, total: m.total, kos: m.kos, maxCombo: m.maxCombo, bins: { ...m.bins }, vic: { ...m.vic }, title: Ach ? Ach.rank() : 0 };
+    const body = { name: m.name, total: m.total, kos: m.kos, maxCombo: m.maxCombo, maxRate: m.maxRate, bins: { ...m.bins }, vic: { ...m.vic }, title: Ach ? Ach.rank() : 0 };
     this.saveLocal();
     try {
       await api.save(this.day, this.sid, body, leaving);
@@ -581,8 +584,6 @@ function tickTalk(f, dt, blip = false) {
 const talkText = (f) => (f.talk ? f.talk.text.slice(0, f.talk.ci) : '');
 function cutTalk(f, x, y, dir) {
   if (!f.talk) return;
-  const tk = f.talk;
-  if (tk.ci > 0 && tk.ci < tk.text.length) ach((A) => A.interrupt(f.kind, tk.src)); // 講到一半才算打斷
   glyphBurst(talkText(f), x, y, dir);
   f.talk = null;
   f.talkWait = rand(0.5, 0.9);
@@ -775,7 +776,7 @@ function drawFinisher(o) {
 }
 
 // ================= 武器：資料在 weapons.js；這裡是揮擊的樣子、音效和特效 =================
-const allAch = () => !!Ach && Ach.count() >= Ach.total();
+const allAch = () => !!Ach && Ach.all(); // 成就和彩蛋全部集滿
 const Weapon = {
   id: ls.get('beatboss-weapon') || 'hand',
   dusterHits: 0, // 雞毛撢子打了幾下（越打越禿）
@@ -863,7 +864,7 @@ function renderWeapons() {
     b.type = 'button';
     if (w === cur) b.className = 'on';
     b.disabled = !ok;
-    b.title = ok ? `${w.label}（按 ${i + 1}）` : '全部隱藏成就解鎖後出現';
+    b.title = ok ? `${w.label}（按 ${i + 1}）` : '成就和彩蛋全部集滿後出現';
     b.setAttribute('aria-label', ok ? w.label : '未解鎖的武器');
     b.setAttribute('aria-pressed', String(w === cur));
     const img = document.createElement('img');
@@ -972,7 +973,7 @@ function showRingInfo(i) {
   const w = WEAPONS[i];
   const ok = Weapon.usable(w);
   ringName.textContent = ok ? w.label : '？？？';
-  ringSub.textContent = ok ? `KO：${KO_NAME[w.ko]}` : '全部隱藏成就解鎖後出現';
+  ringSub.textContent = ok ? `KO：${KO_NAME[w.ko]}` : '成就和彩蛋全部集滿後出現';
 }
 function openRing(mode) {
   if (ring.open || !touchUI) return;
@@ -1115,6 +1116,7 @@ const D = {
     this.out = null;
     this.nextT = 0;
     this.lastSlap = 0;
+    this.speed = createSpeed(); // 手速：最近 1 秒打幾下
     this.spawn();
   },
   spawn() {
@@ -1128,6 +1130,10 @@ const D = {
     const now = performance.now();
     if (now - this.lastSlap < 55) return;
     this.lastSlap = now;
+    // 手速量的是手，換人空檔的空揮也算；不然打倒一個要等下一個上場，第 1 輪怎麼打都到不了門檻
+    const rate = this.speed.hit(now);
+    Stats.rate(rate);
+    ach((A) => A.speed(rate));
     const f = this.f;
     const cy = f ? f.y - 20 : 340;
     const w = Weapon.current();
@@ -1246,6 +1252,9 @@ const D = {
       ctx.scale(pop, pop);
       outlined(`${this.combo} 連打`, 0, 0, 28 + Math.min(this.combo, 30) * 0.6, this.combo >= 15 ? '#ff6b6b' : '#ffd84a', 1, true);
       ctx.restore();
+      // 手速：打到手速成就的門檻會變色
+      const rate = this.speed.rate(now);
+      txt(`1 秒 ${rate} 下`, 180, 584, { size: 15, color: rate >= 15 ? '#ff6b6b' : rate >= 10 ? '#ffd84a' : '#cfc8dc', pixel: true });
     }
     txt('點，或左右來回滑', 180, 612, { size: 13, color: '#8d8399', pixel: true });
   },
@@ -1382,21 +1391,28 @@ function niceStep(max) {
   for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
   return 10 * p;
 }
-// 成就清單：已解鎖的顯示說明，沒解鎖的只給提示（和進度）
+// 成就清單（算職稱）和彩蛋清單（不算職稱）：已解鎖的顯示說明，沒解鎖的只給提示（和進度）
 function renderAch() {
-  const head = $('achHead'), list = $('achList');
+  const head = $('achHead'), list = $('achList'), eggHead = $('eggHead'), eggList = $('eggList');
   list.textContent = '';
-  if (!Ach) { head.textContent = '隱藏成就'; return; }
+  eggList.textContent = '';
+  if (!Ach) { head.textContent = '隱藏成就'; eggHead.textContent = '彩蛋'; return; }
   head.textContent = `隱藏成就 ${Ach.count()} / ${Ach.total()}・職稱：${titleName(Ach.rank())}`;
+  eggHead.textContent = `彩蛋 ${Ach.eggCount()} / ${Ach.eggs.length}・不算職稱，全部集滿送黃金拖`;
   const pg = Ach.progress();
-  const extra = { talk: `（打斷 ${Math.min(pg.cuts, 10)} / 10 次）`, allRant: `（訓話 ${pg.lines} / ${pg.rantTotal} 句）`, allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）` };
-  const got = Ach.list.filter((a) => Ach.has(a.id)), locked = Ach.list.filter((a) => !Ach.has(a.id));
-  for (const a of [...got, ...locked]) {
-    const has = Ach.has(a.id);
-    const li = mk('li', has ? 'got' : '');
-    li.append(mk('b', '', has ? a.name : '？？？'), mk('span', '', has ? a.desc : a.hint + (extra[a.id] || '')));
-    list.appendChild(li);
-  }
+  const best = pg.speed ? `（目前最快 1 秒 ${pg.speed} 下）` : '';
+  const extra = { allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）`, speed10: best, speed15: best };
+  const fill = (ul, items) => {
+    const got = items.filter((a) => Ach.has(a.id)), locked = items.filter((a) => !Ach.has(a.id));
+    for (const a of [...got, ...locked]) {
+      const has = Ach.has(a.id);
+      const li = mk('li', has ? 'got' : '');
+      li.append(mk('b', '', has ? a.name : '？？？'), mk('span', '', has ? a.desc : a.hint + (extra[a.id] || '')));
+      ul.appendChild(li);
+    }
+  };
+  fill(list, Ach.list);
+  fill(eggList, Ach.eggs);
 }
 function renderStats() {
   renderAch();
@@ -1404,6 +1420,7 @@ function renderStats() {
   $('stTotal').textContent = m.total;
   $('stKo').textContent = m.kos;
   $('stCombo').textContent = m.maxCombo;
+  $('stRate').textContent = m.maxRate;
   const chart = $('chart'), tip = $('tip'), table = $('stTable');
   tip.hidden = true;
   chart.textContent = '';
@@ -1490,11 +1507,12 @@ function aggregate(docs, mine) {
     const name = normName(d && d.name);
     if (!name) return;
     let r = by.get(name);
-    if (!r) { r = { name, total: 0, kos: 0, maxCombo: 0, vic: { alpaca: 0, persimmon: 0, marketer: 0 }, first: '', last: '', lunch: 0, title: 0 }; by.set(name, r); }
+    if (!r) { r = { name, total: 0, kos: 0, maxCombo: 0, maxRate: 0, vic: { alpaca: 0, persimmon: 0, marketer: 0 }, first: '', last: '', lunch: 0, title: 0 }; by.set(name, r); }
     r.title = Math.max(r.title, Math.min(RANKS.length - 1, num(d.title)));
     r.total += num(d.total);
     r.kos += num(d.kos);
     r.maxCombo = Math.max(r.maxCombo, num(d.maxCombo));
+    r.maxRate = Math.max(r.maxRate, num(d.maxRate));
     const vic = d.vic && typeof d.vic === 'object' ? d.vic : {};
     for (const k of KINDS) r.vic[k] += num(vic[k]);
     const bins = d.bins && typeof d.bins === 'object' ? d.bins : {};
@@ -1517,6 +1535,7 @@ const tierOf = (t) => (TIERS.find(([min]) => t >= min) || [0, '還沒出手'])[1
 const favOf = (r) => { const k = KINDS.reduce((a, b) => (r.vic[b] > r.vic[a] ? b : a)); return r.vic[k] > 0 ? k : ''; };
 const AWARDS = [
   { label: '連打狂魔', val: (r) => r.maxCombo, min: 5, say: (r) => `最高 ${r.maxCombo} 連打` },
+  { label: '手速最快', val: (r) => r.maxRate, min: 5, say: (r) => `1 秒打了 ${r.maxRate} 下` },
   { label: 'KO 收割機', val: (r) => r.kos, min: 1, say: (r) => `打倒 ${r.kos} 個` },
   { label: '老闆剋星', val: (r) => r.vic.alpaca, min: 1, say: (r) => `打羊駝 ${fmtN(r.vic.alpaca)} 下` },
   { label: 'IT 的惡夢', val: (r) => r.vic.persimmon, min: 1, say: (r) => `打柿子 ${fmtN(r.vic.persimmon)} 下` },
@@ -1547,8 +1566,12 @@ function drawToast(dt) {
   ctx.save();
   ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.globalAlpha = alpha;
+  // 框的寬度看標題和說明哪個比較寬（以前只量標題，說明長一點就跑出框）
+  ctx.font = `13px ${FONT}`;
+  const bw = toast.b ? ctx.measureText(toast.b).width : 0;
   ctx.font = `bold 20px ${FONT}`;
-  const w = Math.min(320, Math.max(ctx.measureText(toast.a).width, toast.b ? 140 : 0) + 36);
+  const w = Math.min(340, Math.max(ctx.measureText(toast.a).width, bw, toast.b ? 140 : 0) + 36);
+  const bs = bw > w - 24 ? Math.max(10, Math.floor((13 * (w - 24)) / bw)) : 13; // 還是太長就把說明的字縮小
   ctx.fillStyle = 'rgba(30,26,36,.94)';
   rrect(180 - w / 2, y, w, toast.b ? 54 : 36, 12);
   ctx.fill();
@@ -1556,7 +1579,7 @@ function drawToast(dt) {
   ctx.strokeStyle = toast.color;
   ctx.stroke();
   txt(toast.a, 180, y + 18, { size: 20, bold: true, color: toast.color, alpha });
-  if (toast.b) txt(toast.b, 180, y + 40, { size: 13, color: '#f3eee6', alpha });
+  if (toast.b) txt(toast.b, 180, y + 40, { size: bs, color: '#f3eee6', alpha });
   ctx.restore();
 }
 
@@ -1698,8 +1721,9 @@ function renderBoard() {
     img.alt = fav ? `專打${NAME[fav]}` : '';
     li.appendChild(img);
     const who = mk('div', 'who');
-    const nm = mk('b', '', r.name);
-    nm.appendChild(mk('span', 'tag ttl', titleName(r.title)));
+    // 名字太長只截斷名字，職稱和「你」一定看得到；職稱用 job，不要用 ttl（那是頁首大標題的樣式）
+    const nm = mk('b');
+    nm.append(mk('span', 'nm', r.name), mk('span', 'tag job', titleName(r.title)));
     if (r.name === Stats.name) nm.appendChild(mk('span', 'tag', '你'));
     who.append(nm, mk('span', '', fav ? `${tierOf(r.total)}・專打${NAME[fav]}` : tierOf(r.total)));
     li.append(who, mk('span', 'n', fmtN(r.total)));

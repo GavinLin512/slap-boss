@@ -10,7 +10,7 @@ export const WEAPONS = [
   { id: 'keyboard', label: '鍵盤', icon: 'keyboard', ko: 'kb', pops: ['喀！', '喀喀喀！', 'Enter！'], line: 'kbd' },
   { id: 'knife', label: '菜刀', icon: 'knifeIcon', ko: 'knife', pops: ['唰！', '唰唰！', '咻唰！'], line: 'knife' },
   { id: 'slipper', label: '藍白拖', icon: 'slipper', ko: 'smash', pops: ['啪！', '拖鞋伺候！', '啪啪！'], line: 'slipper' },
-  // 全部隱藏成就解鎖的永久獎勵
+  // 成就和彩蛋全部集滿的永久獎勵
   { id: 'gold', label: '黃金拖', icon: 'goldSlipper', ko: 'smash', pops: ['啪！', '金啪！', '啪啪'], line: 'slipper', reward: true },
 ];
 
@@ -37,7 +37,8 @@ export function garble(text, rnd = Math.random) {
 // ---------------- 菜刀：羊駝剃毛、柿子削皮、古菇顧剃羽毛 ----------------
 export const CUT_MAX = 4;
 const CUT_PER_LEVEL = 3; // 每 3 刀處理一級，12 刀處理完
-export const cutLevel = (cuts) => Math.min(CUT_MAX, Math.floor(cuts / CUT_PER_LEVEL));
+// 沒有刀數（例如排行榜畫的「被打過的樣子」）當成 0 刀；不然會算出 NaN，羊駝的毛會畫成一整塊
+export const cutLevel = (cuts) => Math.min(CUT_MAX, Math.floor((cuts || 0) / CUT_PER_LEVEL));
 
 // 柿子削掉皮之後的果肉：原本的皮色（亮、暗、反光）各自換成淡黃的果肉色
 const FLESH = { O: '#ffd58f', q: '#e9a95c', y: '#fff0c4' };

@@ -98,7 +98,9 @@ canvas { display:block; touch-action:none; border-radius:12px; box-shadow:0 0 0 
 .ghost { font:inherit; font-size:13px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
 .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .row h2 { min-width:0; overflow-wrap:anywhere; }
-.nums { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.nums { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+/* 手機寬度放不下四格（數字大了會擠出去、說明會折行），改成兩排 */
+@media (max-width:479px) { .nums { grid-template-columns:repeat(2, minmax(0, 1fr)); row-gap:12px; } }
 .nums div { display:flex; flex-direction:column; gap:2px; }
 .nums b { font-size:26px; font-variant-numeric:tabular-nums; }
 .nums span { font-size:12px; color:var(--muted); }
@@ -133,9 +135,12 @@ td:last-child, th:last-child { text-align:right; }
 .lb .r1 .rk { color:var(--gold); } .lb .r2 .rk { color:var(--silver); } .lb .r3 .rk { color:var(--bronze); }
 .lb img { width:32px; height:32px; image-rendering:pixelated; }
 .lb .who { min-width:0; display:flex; flex-direction:column; gap:1px; }
-.lb .who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lb .who span { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lb .tag { font-size:11px; font-weight:700; color:var(--bg); background:var(--accent); border-radius:999px; padding:0 6px; margin-left:4px; vertical-align:2px; }
+/* 名字那行：名字太長只截斷名字（.nm），後面的標籤不縮 */
+.lb .who b { display:flex; align-items:center; gap:4px; min-width:0; white-space:nowrap; }
+.lb .who b .nm { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+/* 底下那行小字；用 > 只選直接的子元素，不然會套到名字裡的標籤 */
+.lb .who > span { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lb .tag { flex:none; font-size:11px; line-height:16px; font-weight:700; color:var(--bg); background:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:0 6px; }
 .lb .n { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
 .lb .bar { grid-column:3 / 5; height:4px; border-radius:2px; background:var(--grid); overflow:hidden; }
 .lb .bar i { display:block; height:100%; border-radius:2px; background:var(--accent); }
@@ -146,7 +151,7 @@ td:last-child, th:last-child { text-align:right; }
 .aw li > span { min-width:0; overflow-wrap:anywhere; }
 .aw li > span i { font-style:normal; color:var(--muted); }
 .aw li.solo { display:block; color:var(--muted); line-height:1.5; }
-.lb .tag.ttl { background:transparent; color:var(--muted); border:1px solid var(--line); font-weight:400; }
+.lb .tag.job { background:transparent; color:var(--muted); border-color:var(--line); font-weight:400; } /* 職稱 */
 
 /* 隱藏成就 */
 .achl { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; font-size:13px; }

@@ -12,6 +12,8 @@ export const LIMITS = {
 	dayWindowMs: 2 * 24 * 60 * 60 * 1000, // 只收前後兩天內的日期（日期以玩家當地時間為準）
 	rowsPerDay: 2000,
 	title: 8, // 職稱編號 0（實習生）~ 8（董事長），名稱由前端自己對照
+	// 手速：任何 1 秒內最多打幾下。前端兩下最少隔 55 毫秒，1 秒最多 19 下；留一點餘地，超過就當成亂送
+	rate: 20,
 };
 
 export type Play = {
@@ -22,6 +24,7 @@ export type Play = {
 	bins: Record<string, number>;
 	vic: Partial<Record<Kind, number>>;
 	title: number;
+	maxRate: number;
 };
 
 export type PublicPlay = Play & { self: boolean };
@@ -113,7 +116,17 @@ export function parsePlay(input: unknown): Result<Play> {
 	if (typeof title !== "number" || !Number.isInteger(title) || title < 0 || title > LIMITS.title)
 		return { ok: false, error: `title 要是 0 到 ${LIMITS.title} 的整數` };
 
-	return { ok: true, value: { name, total, kos, maxCombo, bins, vic, title } };
+	// 手速也是選填的：舊版頁面不會送，就當成 0
+	const maxRate = input.maxRate ?? 0;
+	if (
+		typeof maxRate !== "number" ||
+		!Number.isInteger(maxRate) ||
+		maxRate < 0 ||
+		maxRate > LIMITS.rate
+	)
+		return { ok: false, error: `maxRate 要是 0 到 ${LIMITS.rate} 的整數` };
+
+	return { ok: true, value: { name, total, kos, maxCombo, bins, vic, title, maxRate } };
 }
 
 // ---------------- 資料庫 ----------------
@@ -131,10 +144,14 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS plays (
 	vic TEXT NOT NULL,
 	updated_at INTEGER NOT NULL,
 	title INTEGER NOT NULL DEFAULT 0,
+	max_rate INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (day, sid)
 ) WITHOUT ROWID`;
 
-const UPGRADES = ["ALTER TABLE plays ADD COLUMN title INTEGER NOT NULL DEFAULT 0"];
+const UPGRADES = [
+	"ALTER TABLE plays ADD COLUMN title INTEGER NOT NULL DEFAULT 0",
+	"ALTER TABLE plays ADD COLUMN max_rate INTEGER NOT NULL DEFAULT 0",
+];
 
 async function migrate(db: D1Database): Promise<void> {
 	await db.prepare(SCHEMA).run();
@@ -173,6 +190,7 @@ type Row = {
 	bins: string;
 	vic: string;
 	title: number;
+	max_rate: number;
 };
 
 const safeJson = (s: string): Record<string, number> => {
@@ -194,7 +212,7 @@ function readDay(db: D1Database, day: string, now: number): Promise<Row[]> {
 	const rows = ensureSchema(db).then(async () => {
 		const { results } = await db
 			.prepare(
-				"SELECT sid, name, total, kos, max_combo, bins, vic, title FROM plays WHERE day = ?1 LIMIT ?2",
+				"SELECT sid, name, total, kos, max_combo, bins, vic, title, max_rate FROM plays WHERE day = ?1 LIMIT ?2",
 			)
 			.bind(day, LIMITS.rowsPerDay)
 			.all<Row>();
@@ -222,11 +240,13 @@ export async function listDay(
 		bins: safeJson(r.bins),
 		vic: safeJson(r.vic),
 		title: r.title ?? 0,
+		maxRate: r.max_rate ?? 0,
 		self: viewerSid !== null && r.sid === viewerSid,
 	}));
 }
 
 // 寫入或更新一筆。total 只增不減：比較舊的請求晚到時不會把數字蓋回去。
+// 職稱和手速只升不降：只解鎖成就或空揮變快、total 沒變的請求晚到，也不會把它們蓋回去。
 export async function savePlay(
 	db: D1Database,
 	day: string,
@@ -237,12 +257,12 @@ export async function savePlay(
 	await ensureSchema(db);
 	await db
 		.prepare(
-			`INSERT INTO plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title)
-			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+			`INSERT INTO plays (day, sid, name, total, kos, max_combo, bins, vic, updated_at, title, max_rate)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 			 ON CONFLICT (day, sid) DO UPDATE SET
 			   name = excluded.name, total = excluded.total, kos = excluded.kos, max_combo = excluded.max_combo,
 			   bins = excluded.bins, vic = excluded.vic, updated_at = excluded.updated_at,
-			   title = MAX(plays.title, excluded.title)
+			   title = MAX(plays.title, excluded.title), max_rate = MAX(plays.max_rate, excluded.max_rate)
 			 WHERE excluded.total >= plays.total`,
 		)
 		.bind(
@@ -256,6 +276,7 @@ export async function savePlay(
 			JSON.stringify(p.vic),
 			now,
 			p.title,
+			p.maxRate,
 		)
 		.run();
 	dayCache.delete(day);

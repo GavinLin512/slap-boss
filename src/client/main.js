@@ -1698,8 +1698,9 @@ function renderBoard() {
     img.alt = fav ? `專打${NAME[fav]}` : '';
     li.appendChild(img);
     const who = mk('div', 'who');
-    const nm = mk('b', '', r.name);
-    nm.appendChild(mk('span', 'tag ttl', titleName(r.title)));
+    // 名字太長只截斷名字，職稱和「你」一定看得到；職稱用 job，不要用 ttl（那是頁首大標題的樣式）
+    const nm = mk('b');
+    nm.append(mk('span', 'nm', r.name), mk('span', 'tag job', titleName(r.title)));
     if (r.name === Stats.name) nm.appendChild(mk('span', 'tag', '你'));
     who.append(nm, mk('span', '', fav ? `${tierOf(r.total)}・專打${NAME[fav]}` : tierOf(r.total)));
     li.append(who, mk('span', 'n', fmtN(r.total)));

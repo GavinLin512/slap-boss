@@ -174,14 +174,14 @@ function achFor(name) {
   const key = `beatboss-ach-${name}`;
   return createAch({
     store: { load: () => JSON.parse(ls.get(key) || 'null'), save: (d) => ls.set(key, JSON.stringify(d)) },
-    rantLines: LINES.marketer.rant,
     koTypes: KO_TYPES,
     onUnlock: (a, before, after) => {
-      showToast(a.name, `隱藏成就解鎖・${a.desc}`, '#ffd84a', 'fanfare');
-      if (after > before) {
-        const top = after === RANKS.length - 1;
-        showToast(top ? '全成就解鎖！' : `升官了！${titleName(after)}`, top ? `升任${titleName(after)}・獲得黃金拖` : `解鎖 ${Ach.count()} / ${Ach.total()} 個成就`, '#7fe0ff', 'promote');
-        if (top) renderWeapons();
+      showToast(a.name, `${a.egg ? '彩蛋' : '隱藏成就'}解鎖・${a.desc}`, '#ffd84a', 'fanfare');
+      if (after > before) showToast(`升官了！${titleName(after)}`, `解鎖 ${Ach.count()} / ${Ach.total()} 個成就`, '#7fe0ff', 'promote');
+      // 只會在最後一個解鎖的那一刻成立一次（已經解鎖的不會再呼叫 onUnlock）
+      if (Ach.all()) {
+        showToast('全部集滿！', '成就和彩蛋都到手・獲得黃金拖', '#ffd84a', 'promote');
+        renderWeapons();
       }
       Stats.touch(); // 職稱要同步到伺服器，就算沒有新出手
       if (!statBox.hidden) renderStats();
@@ -581,8 +581,6 @@ function tickTalk(f, dt, blip = false) {
 const talkText = (f) => (f.talk ? f.talk.text.slice(0, f.talk.ci) : '');
 function cutTalk(f, x, y, dir) {
   if (!f.talk) return;
-  const tk = f.talk;
-  if (tk.ci > 0 && tk.ci < tk.text.length) ach((A) => A.interrupt(f.kind, tk.src)); // 講到一半才算打斷
   glyphBurst(talkText(f), x, y, dir);
   f.talk = null;
   f.talkWait = rand(0.5, 0.9);
@@ -775,7 +773,7 @@ function drawFinisher(o) {
 }
 
 // ================= 武器：資料在 weapons.js；這裡是揮擊的樣子、音效和特效 =================
-const allAch = () => !!Ach && Ach.count() >= Ach.total();
+const allAch = () => !!Ach && Ach.all(); // 成就和彩蛋全部集滿
 const Weapon = {
   id: ls.get('beatboss-weapon') || 'hand',
   dusterHits: 0, // 雞毛撢子打了幾下（越打越禿）
@@ -863,7 +861,7 @@ function renderWeapons() {
     b.type = 'button';
     if (w === cur) b.className = 'on';
     b.disabled = !ok;
-    b.title = ok ? `${w.label}（按 ${i + 1}）` : '全部隱藏成就解鎖後出現';
+    b.title = ok ? `${w.label}（按 ${i + 1}）` : '成就和彩蛋全部集滿後出現';
     b.setAttribute('aria-label', ok ? w.label : '未解鎖的武器');
     b.setAttribute('aria-pressed', String(w === cur));
     const img = document.createElement('img');
@@ -972,7 +970,7 @@ function showRingInfo(i) {
   const w = WEAPONS[i];
   const ok = Weapon.usable(w);
   ringName.textContent = ok ? w.label : '？？？';
-  ringSub.textContent = ok ? `KO：${KO_NAME[w.ko]}` : '全部隱藏成就解鎖後出現';
+  ringSub.textContent = ok ? `KO：${KO_NAME[w.ko]}` : '成就和彩蛋全部集滿後出現';
 }
 function openRing(mode) {
   if (ring.open || !touchUI) return;
@@ -1382,21 +1380,27 @@ function niceStep(max) {
   for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
   return 10 * p;
 }
-// 成就清單：已解鎖的顯示說明，沒解鎖的只給提示（和進度）
+// 成就清單（算職稱）和彩蛋清單（不算職稱）：已解鎖的顯示說明，沒解鎖的只給提示（和進度）
 function renderAch() {
-  const head = $('achHead'), list = $('achList');
+  const head = $('achHead'), list = $('achList'), eggHead = $('eggHead'), eggList = $('eggList');
   list.textContent = '';
-  if (!Ach) { head.textContent = '隱藏成就'; return; }
+  eggList.textContent = '';
+  if (!Ach) { head.textContent = '隱藏成就'; eggHead.textContent = '彩蛋'; return; }
   head.textContent = `隱藏成就 ${Ach.count()} / ${Ach.total()}・職稱：${titleName(Ach.rank())}`;
+  eggHead.textContent = `彩蛋 ${Ach.eggCount()} / ${Ach.eggs.length}・不算職稱，全部集滿送黃金拖`;
   const pg = Ach.progress();
-  const extra = { talk: `（打斷 ${Math.min(pg.cuts, 10)} / 10 次）`, allRant: `（訓話 ${pg.lines} / ${pg.rantTotal} 句）`, allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）` };
-  const got = Ach.list.filter((a) => Ach.has(a.id)), locked = Ach.list.filter((a) => !Ach.has(a.id));
-  for (const a of [...got, ...locked]) {
-    const has = Ach.has(a.id);
-    const li = mk('li', has ? 'got' : '');
-    li.append(mk('b', '', has ? a.name : '？？？'), mk('span', '', has ? a.desc : a.hint + (extra[a.id] || '')));
-    list.appendChild(li);
-  }
+  const extra = { allKO: `（看過 ${pg.kos} / ${pg.koTotal} 種）` };
+  const fill = (ul, items) => {
+    const got = items.filter((a) => Ach.has(a.id)), locked = items.filter((a) => !Ach.has(a.id));
+    for (const a of [...got, ...locked]) {
+      const has = Ach.has(a.id);
+      const li = mk('li', has ? 'got' : '');
+      li.append(mk('b', '', has ? a.name : '？？？'), mk('span', '', has ? a.desc : a.hint + (extra[a.id] || '')));
+      ul.appendChild(li);
+    }
+  };
+  fill(list, Ach.list);
+  fill(eggList, Ach.eggs);
 }
 function renderStats() {
   renderAch();
@@ -1547,8 +1551,12 @@ function drawToast(dt) {
   ctx.save();
   ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.globalAlpha = alpha;
+  // 框的寬度看標題和說明哪個比較寬（以前只量標題，說明長一點就跑出框）
+  ctx.font = `13px ${FONT}`;
+  const bw = toast.b ? ctx.measureText(toast.b).width : 0;
   ctx.font = `bold 20px ${FONT}`;
-  const w = Math.min(320, Math.max(ctx.measureText(toast.a).width, toast.b ? 140 : 0) + 36);
+  const w = Math.min(340, Math.max(ctx.measureText(toast.a).width, bw, toast.b ? 140 : 0) + 36);
+  const bs = bw > w - 24 ? Math.max(10, Math.floor((13 * (w - 24)) / bw)) : 13; // 還是太長就把說明的字縮小
   ctx.fillStyle = 'rgba(30,26,36,.94)';
   rrect(180 - w / 2, y, w, toast.b ? 54 : 36, 12);
   ctx.fill();
@@ -1556,7 +1564,7 @@ function drawToast(dt) {
   ctx.strokeStyle = toast.color;
   ctx.stroke();
   txt(toast.a, 180, y + 18, { size: 20, bold: true, color: toast.color, alpha });
-  if (toast.b) txt(toast.b, 180, y + 40, { size: 13, color: '#f3eee6', alpha });
+  if (toast.b) txt(toast.b, 180, y + 40, { size: bs, color: '#f3eee6', alpha });
   ctx.restore();
 }
 

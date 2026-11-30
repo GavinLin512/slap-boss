@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ACH, RANKS, createAch, rankOf, titleName } from "../src/client/achievements.js";
 
-const RANT = ["我跟你講齁……", "重點是…", "還有一件事"];
+// 算職稱的成就（不含彩蛋）
+const RANKED = ACH.filter((a) => !a.egg);
+const EGGS = ACH.filter((a) => a.egg);
 
 function memStore(initial: unknown = null) {
 	let saved: unknown = initial;
@@ -18,7 +20,7 @@ function memStore(initial: unknown = null) {
 
 describe("職稱", () => {
 	it("照解鎖比例升官：0 個是實習生、1 個是試用期、全解鎖是董事長", () => {
-		const total = ACH.length;
+		const total = RANKED.length;
 		expect(rankOf(0, total)).toBe(0);
 		expect(rankOf(1, total)).toBe(1);
 		expect(rankOf(total - 1, total)).toBe(RANKS.length - 2);
@@ -26,8 +28,14 @@ describe("職稱", () => {
 		expect(titleName(RANKS.length - 1)).toBe("董事長");
 	});
 
+	it("每個職稱都升得到，不會有哪一級被跳過", () => {
+		const total = RANKED.length;
+		const reached = new Set(Array.from({ length: total + 1 }, (_, n) => rankOf(n, total)));
+		expect(reached.size).toBe(RANKS.length);
+	});
+
 	it("職稱只會隨解鎖數增加，不會往下掉", () => {
-		const total = ACH.length;
+		const total = RANKED.length;
 		let last = 0;
 		for (let n = 0; n <= total; n++) {
 			const r = rankOf(n, total);
@@ -47,11 +55,51 @@ describe("職稱", () => {
 	});
 });
 
+describe("彩蛋", () => {
+	it("彩蛋不算進職稱", () => {
+		const onUnlock = vi.fn();
+		const ach = createAch({ store: memStore(), onUnlock });
+		expect(ach.unlock(EGGS[0].id)).toBe(true);
+		expect(ach.count()).toBe(0);
+		expect(ach.eggCount()).toBe(1);
+		expect(ach.rank()).toBe(0);
+		expect(onUnlock.mock.calls[0].slice(1)).toEqual([0, 0]); // 解鎖前後都是實習生
+	});
+
+	it("成就全解鎖是董事長，但要連彩蛋都集滿才算全部集滿（黃金拖）", () => {
+		const ach = createAch({ store: memStore() });
+		for (const a of RANKED) ach.unlock(a.id);
+		expect(ach.rank()).toBe(RANKS.length - 1);
+		expect(ach.all()).toBe(false);
+		for (const a of EGGS) ach.unlock(a.id);
+		expect(ach.all()).toBe(true);
+	});
+
+	it("舊存檔裡已經拿掉的成就（打斷台詞那幾個）不算數", () => {
+		const store = memStore({
+			got: {
+				first: "2026-11-01",
+				talk: "2026-11-01",
+				allRant: "2026-11-02",
+				reason: "2026-11-03",
+				ticket: "2026-11-03",
+			},
+			cuts: 12,
+			lines: ["我跟你講齁……"],
+			kos: [],
+		});
+		const ach = createAch({ store });
+		expect(ach.count()).toBe(1);
+		expect(ach.rank()).toBe(1);
+		expect(ach.has("first")).toBe(true);
+	});
+});
+
 describe("解鎖", () => {
 	it("解鎖一次就存檔並通知，重複解鎖沒有作用", () => {
 		const store = memStore();
 		const onUnlock = vi.fn();
-		const ach = createAch({ store, rantLines: RANT, onUnlock });
+		const ach = createAch({ store, onUnlock });
 		expect(ach.unlock("first")).toBe(true);
 		expect(ach.unlock("first")).toBe(false);
 		expect(ach.count()).toBe(1);
@@ -62,26 +110,26 @@ describe("解鎖", () => {
 	});
 
 	it("不存在的成就不會解鎖", () => {
-		const ach = createAch({ store: memStore(), rantLines: RANT });
+		const ach = createAch({ store: memStore() });
 		expect(ach.unlock("nope")).toBe(false);
 		expect(ach.count()).toBe(0);
 	});
 
 	it("存檔壞掉時從頭開始，不會出錯", () => {
-		const ach = createAch({ store: { load: () => "壞掉了", save: () => {} }, rantLines: RANT });
+		const ach = createAch({ store: { load: () => "壞掉了", save: () => {} } });
 		expect(ach.count()).toBe(0);
 		expect(ach.unlock("first")).toBe(true);
 	});
 
 	it("重新載入後進度還在", () => {
 		const store = memStore();
-		const a1 = createAch({ store, rantLines: RANT });
+		const a1 = createAch({ store, koTypes: ["rocket", "bolt"] });
 		a1.unlock("hat");
-		for (let i = 0; i < 3; i++) a1.interrupt("marketer", "不在清單裡的話");
+		a1.sawKO("rocket");
 		a1.flush();
-		const a2 = createAch({ store, rantLines: RANT });
+		const a2 = createAch({ store, koTypes: ["rocket", "bolt"] });
 		expect(a2.has("hat")).toBe(true);
-		expect(a2.progress().cuts).toBe(3);
+		expect(a2.progress().kos).toBe(1);
 	});
 });
 
@@ -89,7 +137,7 @@ describe("KO 結局", () => {
 	const KOS = ["rocket", "bolt", "truck", "kb"];
 
 	it("清單上的結局都看過才解鎖，重複看同一種不算", () => {
-		const ach = createAch({ store: memStore(), rantLines: RANT, koTypes: KOS });
+		const ach = createAch({ store: memStore(), koTypes: KOS });
 		for (const t of ["rocket", "rocket", "bolt", "truck"]) ach.sawKO(t);
 		expect(ach.has("allKO")).toBe(false);
 		expect(ach.progress()).toMatchObject({ kos: 3, koTotal: 4 });
@@ -100,50 +148,19 @@ describe("KO 結局", () => {
 	it("存檔裡不在清單上的舊結局不算數", () => {
 		const store = memStore({
 			got: {},
-			cuts: 0,
-			lines: [],
 			kos: ["rocket", "bolt", "舊結局", "另一個舊結局"],
 		});
-		const ach = createAch({ store, rantLines: RANT, koTypes: KOS });
+		const ach = createAch({ store, koTypes: KOS });
 		ach.sawKO("truck");
 		expect(ach.has("allKO")).toBe(false);
 		expect(ach.progress().kos).toBe(3);
 	});
-});
 
-describe("打斷講話", () => {
-	it("打斷古菇顧 10 次解鎖「有效溝通」，第 9 次還不會", () => {
-		const ach = createAch({ store: memStore(), rantLines: RANT });
-		for (let i = 0; i < 9; i++) ach.interrupt("marketer", "不夠 wow");
-		expect(ach.has("talk")).toBe(false);
-		ach.interrupt("marketer", "不夠 wow");
-		expect(ach.has("talk")).toBe(true);
-	});
-
-	it("每一句訓話都打斷過才解鎖「本日工作效率提升 100%」", () => {
-		const ach = createAch({ store: memStore(), rantLines: RANT });
-		ach.interrupt("marketer", RANT[0]);
-		ach.interrupt("marketer", RANT[0]);
-		ach.interrupt("marketer", RANT[1]);
-		expect(ach.has("allRant")).toBe(false);
-		ach.interrupt("marketer", RANT[2]);
-		expect(ach.has("allRant")).toBe(true);
-	});
-
-	it("打斷羊駝和柿子的特定台詞", () => {
-		const ach = createAch({ store: memStore(), rantLines: RANT });
-		ach.interrupt("alpaca", "明天早上給我");
-		ach.interrupt("persimmon", "這邊沒有收到你的工單");
-		expect(ach.count()).toBe(0);
-		ach.interrupt("alpaca", "我沒有要聽你的理由");
-		ach.interrupt("persimmon", "工單呢？");
-		expect(ach.has("reason") && ach.has("ticket")).toBe(true);
-	});
-
-	it("計數器平常不寫存檔，flush 時才寫", () => {
+	it("看過的結局平常不寫存檔，flush 時才寫", () => {
 		const store = memStore();
-		const ach = createAch({ store, rantLines: RANT });
-		for (let i = 0; i < 5; i++) ach.interrupt("marketer", "不夠 wow");
+		const ach = createAch({ store, koTypes: KOS });
+		ach.sawKO("rocket");
+		ach.sawKO("bolt");
 		expect(store.save).not.toHaveBeenCalled();
 		ach.flush();
 		expect(store.save).toHaveBeenCalledTimes(1);

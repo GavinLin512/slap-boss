@@ -10,7 +10,7 @@ export const WEAPONS = [
   { id: 'keyboard', label: '鍵盤', icon: 'keyboard', ko: 'kb', pops: ['喀！', '喀喀喀！', 'Enter！'], line: 'kbd' },
   { id: 'knife', label: '菜刀', icon: 'knifeIcon', ko: 'knife', pops: ['唰！', '唰唰！', '咻唰！'], line: 'knife' },
   { id: 'slipper', label: '藍白拖', icon: 'slipper', ko: 'smash', pops: ['啪！', '拖鞋伺候！', '啪啪！'], line: 'slipper' },
-  // 全部隱藏成就解鎖的永久獎勵
+  // 成就和彩蛋全部集滿的永久獎勵
   { id: 'gold', label: '黃金拖', icon: 'goldSlipper', ko: 'smash', pops: ['啪！', '金啪！', '啪啪'], line: 'slipper', reward: true },
 ];
 

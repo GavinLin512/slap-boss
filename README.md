@@ -58,6 +58,7 @@ test/api.test.ts        API 測試（在 Workers 執行環境裡跑，含本機 
 test/*.test.ts          成就、武器、手勢、背景的測試
 cloudflare.config.ts    Worker 名稱與 D1 綁定
 demo/                   早期原型，不會被打包，也不屬於網站
+.github/workflows/ci.yml  CI/CD：PR 跑檢查和測試，合併到 main 自動部署
 ```
 
 ## 本機開發
@@ -115,7 +116,36 @@ npm run check      # 型別、lint、格式
 
    `cf deploy` 不會把自動建立的資料庫 ID 寫回設定檔。照它的說明，不填 ID 之後也能繼續部署；但固定下來，就確定每次接的都是同一個資料庫。
 
-之後修改程式，再跑一次 `npm run deploy` 就好。
+之後修改程式，合併到 `main` 就會自動部署（見下一節）。要從自己的電腦部署，也一樣跑 `npm run deploy`。
+
+## 自動部署（GitHub Actions）
+
+`.github/workflows/ci.yml` 做兩件事：
+
+- **CI**：開 PR、推到 `main` 時跑 `npm run check`、`npm test` 和 `npx cf deploy --dry-run`。這三個不需要 Cloudflare 帳號，PR 頁面下方會顯示通過或失敗。
+- **CD**：推到 `main`（例如合併 PR）而且 CI 通過，就跑 `npm run deploy`。部署紀錄在 repo 的 **Environments → production**。
+
+第一次要在 GitHub 設定兩個 secret，部署才會成功（只做一次）：
+
+1. 建立 Cloudflare API token：Cloudflare 後台右上角頭像 → **My Profile → API Tokens → Create Token**，選「**Edit Cloudflare Workers**」範本。
+   - **Account Resources** 選你自己的帳號。
+   - 權限裡要有 **Account → D1 → Edit**，範本沒有就加一條。
+   - 建立後 token 只會顯示一次，直接貼到下一步，不要存在別的地方。
+2. 查帳號 ID，在已經登入的電腦上跑：
+
+   ```sh
+   npx cf whoami
+   ```
+
+   `Accounts` 底下帳號名稱旁邊那串就是帳號 ID。
+
+3. 到 GitHub 的 repo：**Settings → Secrets and variables → Actions → New repository secret**，新增兩個：
+   - `CLOUDFLARE_API_TOKEN`：第 1 步的 token
+   - `CLOUDFLARE_ACCOUNT_ID`：第 2 步的帳號 ID
+
+設定好之後，到 **Actions → CI/CD → Run workflow** 選 `main` 手動跑一次，確認能部署。沒設定 secret 時，部署那一步會失敗並提示要設定哪兩個。
+
+想要合併後先讓人按核准才部署：到 **Settings → Environments → production** 勾選 **Required reviewers**。
 
 ## 誰看得到、誰能寫
 

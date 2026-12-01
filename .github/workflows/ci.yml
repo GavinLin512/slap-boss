@@ -1,0 +1,78 @@
+# CI/CD
+# - CI：開 PR、推到 main 時，跑格式／lint／型別檢查、測試，並打包檢查部署設定（不會上傳）。
+# - CD：推到 main（例如合併 PR）而且上面都通過，就部署到 Cloudflare。
+# 部署要先在 GitHub 設定兩個 secret：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID（步驟見 README 的「自動部署」）。
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # 在 Actions 頁面手動執行；選 main 就會重新部署
+
+# 預設只給讀取權限。這裡的 job 都只需要讀程式碼，不需要寫回 GitHub
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 檢查與測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 同一個 PR 又推了新的 commit，就取消還在跑的舊檢查；main 上的每個 commit 都要跑完
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # 後面不會 git push，不用把 token 留在 .git 裡
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # package.json 的 engines 要求 22.18 以上
+          cache: npm # 依 package-lock.json 快取下載過的套件
+      - name: 安裝套件（照 package-lock.json 裝，版本跟本機一樣）
+        run: npm ci
+      - name: 格式、lint、型別
+        run: npm run check
+      - name: 測試（API 測試跑在本機模擬的 Workers 和 D1，不會碰到正式資料庫）
+        run: npm test
+      - name: 打包並檢查部署設定（--dry-run 不會上傳，也不需要 Cloudflare 帳號）
+        run: npx cf deploy --dry-run
+
+  deploy:
+    name: 部署到 Cloudflare
+    needs: test # 檢查與測試都通過才部署
+    # 只有 main 才部署；PR 只跑檢查
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # GitHub 的「環境」：在 repo 的 Environments 頁面看得到每次部署的紀錄，也可以設定要人按核准才部署
+    environment:
+      name: production
+      url: https://beatboss.graysonlin512.workers.dev/
+    # 一次只部署一個。新的排隊等舊的跑完，不中途取消：部署到一半被砍掉，可能只上了一半
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: 確認 Cloudflare 的 secret 都設定了
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::還沒設定 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID。到 repo 的 Settings → Secrets and variables → Actions 新增，步驟見 README 的「自動部署」。"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安裝套件
+        run: npm ci
+      - name: 部署（資料表有新欄位時，Worker 第一次收到請求會自己補上）
+        run: npm run deploy
